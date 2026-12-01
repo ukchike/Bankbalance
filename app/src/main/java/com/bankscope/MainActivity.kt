@@ -125,8 +125,12 @@ private fun BankBalanceApp(repository: BankAccountRepository, dao: com.bankscope
     }
     val onboarding = remember { context.getSharedPreferences("onboarding", 0) }
     LaunchedEffect(Unit) {
-        if (!importer.hasPermission() && !onboarding.getBoolean("asked_sms", false)) {
-            onboarding.edit().putBoolean("asked_sms", true).apply()
+        val receiveGranted = androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        // "v2": users upgrading from the old manual-import build may have READ_SMS but not the
+        // RECEIVE_SMS needed for live updates, so they're asked once more.
+        if ((!importer.hasPermission() || !receiveGranted) && !onboarding.getBoolean("asked_sms_v2", false)) {
+            onboarding.edit().putBoolean("asked_sms_v2", true).apply()
             smsPermissionLauncher.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS))
         }
     }
