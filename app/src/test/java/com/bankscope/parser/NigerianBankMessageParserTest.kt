@@ -113,6 +113,12 @@ class NigerianBankMessageParserTest {
         assertNull(result.eventAtEpochMillis)
     }
 
+    @Test fun discardsStatedTimeLaterThanArrivalSoArrivalTimeIsUsed() {
+        // receivedAt is 18 Nov 2026 ~12:07 Lagos; an alert can't describe an event ten hours later.
+        val result = success("GTBank", "Acct: 0488758461 Amt: NGN500.00 DR Avail Bal: NGN1,461.73 Date: 18-Nov-2026 22:30")
+        assertNull(result.eventAtEpochMillis)
+    }
+
     @Test fun shortAliasesOnlyMatchWholeWords() {
         assertEquals("UBA", parser.identifyInstitution("UBA"))
         assertNull(parser.identifyInstitution("Cuban Restaurant"))

@@ -162,9 +162,10 @@ class NigerianBankMessageParser(
     }
 
     /**
-     * Returns the event time stated in the message, if any. Dates that would put the event more
-     * than a day after the SMS arrived, or more than a year before, are treated as misreads (for
-     * example a US-style month/day) and discarded rather than trusted.
+     * Returns the event time stated in the message, if any. An alert can't describe an event after
+     * it arrived, so a stated time more than a few minutes after arrival (a clock or time-zone
+     * mismatch) or more than a year before (e.g. a US-style month/day misread) is discarded and the
+     * arrival time is used instead. A date with no time of day may be later the same day.
      */
     private fun extractEventTime(body: String, receivedAt: Long): Triple<Long?, Boolean, String?> {
         val raw = dateCandidates.firstNotNullOfOrNull { it.find(body)?.groupValues?.get(1)?.trim() }
@@ -181,7 +182,8 @@ class NigerianBankMessageParser(
 
         val (millis, dateOnly) = parsed
         val oneDay = 24 * 60 * 60 * 1000L
-        if (millis > receivedAt + oneDay || millis < receivedAt - 400 * oneDay) {
+        val futureTolerance = if (dateOnly) oneDay else 15 * 60 * 1000L
+        if (millis > receivedAt + futureTolerance || millis < receivedAt - 400 * oneDay) {
             return Triple(null, false, "Event date is implausible relative to when the message arrived")
         }
         return Triple(millis, dateOnly, null)
