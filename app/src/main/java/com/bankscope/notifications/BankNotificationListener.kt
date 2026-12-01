@@ -5,7 +5,8 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.bankscope.data.BankBalanceDatabase
-import com.bankscope.data.TransactionReviewRepository
+import com.bankscope.data.MessageIngestor
+import com.bankscope.data.MessageSource
 import com.bankscope.parser.BankParseResult
 import com.bankscope.parser.NigerianBankMessageParser
 import kotlinx.coroutines.CoroutineScope
@@ -56,12 +57,10 @@ class BankNotificationListener : NotificationListenerService() {
                 when (val result = parser.parse(sourceName, body, receivedAt)) {
                     is BankParseResult.Success -> {
                         val parsed = result.message
-                        val sourceType = if (packageName == "com.android.mms" || packageName == "com.google.android.apps.messaging") "SMS_NOTIFICATION" else "APP_NOTIFICATION"
+                        val source = if (packageName in SMS_APPS) MessageSource.SMS else MessageSource.NOTIFICATION
                         val dao = BankBalanceDatabase.getInstance(applicationContext).bankAccountDao()
-                        val repository = TransactionReviewRepository(dao)
-                        val transaction = repository.record(parsed, sourceType, receivedAt)
-                        diagnostics.recordParsed(parsed.institution, transaction != null)
-                        repository.recordBalanceObservation(parsed, sourceType, receivedAt)
+                        val outcome = MessageIngestor(dao).ingest(parsed, source, receivedAt)
+                        diagnostics.recordParsed(parsed.institution, outcome.balanceUpdated || outcome.transactionRecorded)
                     }
                     is BankParseResult.Rejected -> {
                         diagnostics.recordIgnored(result.reason)
@@ -80,5 +79,13 @@ class BankNotificationListener : NotificationListenerService() {
         super.onDestroy()
     }
 
-    companion object { private const val TAG = "BankBalanceListener" }
+    companion object {
+        private const val TAG = "BankBalanceListener"
+        private val SMS_APPS = setOf(
+            "com.google.android.apps.messaging",
+            "com.android.mms",
+            "com.samsung.android.messaging",
+            "com.android.messaging"
+        )
+    }
 }

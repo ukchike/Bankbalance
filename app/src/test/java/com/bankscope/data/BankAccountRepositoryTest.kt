@@ -36,7 +36,7 @@ class BankAccountRepositoryTest {
         // Simulate a live notification reporting a balance with a far-future event time, the
         // kind of thing the "only if newer" guard would normally protect against being clobbered.
         dao.setIncluded(accountId, true) // no-op, just touching dao for clarity of test setup
-        dao.updateLatestBalanceIfNewer(accountId, "9999.00", "AVAILABLE", eventAt = 9_000_000_000_000L, receivedAt = 9_000_000_000_000L)
+        dao.updateLatestBalanceIfNewer(accountId, "9999.00", "AVAILABLE", eventAt = 9_000_000_000_000L, receivedAt = 9_000_000_000_000L, source = "SMS")
         assertEquals("9999.00", dao.accounts.single().latestBalanceAmount)
 
         repository.adjustBalance(accountId, "NGN", "123.45")

@@ -76,6 +76,49 @@ class NigerianBankMessageParserTest {
         assertTrue(result is BankParseResult.Rejected)
     }
 
+    @Test fun recognisesStanbicWhichWasPreviouslyRejected() {
+        val result = success("StanbicIBTC", "Acct:XXXXXX2953 Amt:NGN5,000.00 DR Desc:POS PURCHASE Avail Bal:NGN1,929.91 Date:15-11-2026 06:54")
+        assertEquals("Stanbic IBTC", result.institution)
+        assertEquals("XXXXXX2953", result.accountHint)
+        assertEquals("1929.91", result.reportedBalance)
+        assertEquals("AVAILABLE", result.balanceType)
+        assertEquals("DEBIT", result.transactionDirection)
+        assertNotNull(result.eventAtEpochMillis)
+    }
+
+    @Test fun parsesDebitedWordingAndNairaShortPrefix() {
+        val result = success("UBA", "Your A/C 20XXXX5678 has been debited with N2,500.00 on 16-Nov-2026 14:05. Avl Bal: N48,120.50")
+        assertEquals("UBA", result.institution)
+        assertEquals("20XXXX5678", result.accountHint)
+        assertEquals("2500.00", result.transactionAmount)
+        assertEquals("48120.50", result.reportedBalance)
+        assertEquals("NGN", result.currencyCode)
+        assertEquals("DEBIT", result.transactionDirection)
+    }
+
+    @Test fun prefersAvailableBalanceOverLedgerWhicheverComesFirst() {
+        val result = success("Fidelity", "Acct:12****89 CR Amt:NGN1,000.00 Ledger Bal:NGN5,000.00 Avail Bal:NGN4,500.00")
+        assertEquals("4500.00", result.reportedBalance)
+        assertEquals("AVAILABLE", result.balanceType)
+    }
+
+    @Test fun parsesGtbankDateTimeWithoutSeconds() {
+        val result = success("GTBank", "Acct: 0488758461 Amt: NGN500.00 DR Desc: transfer Avail Bal: NGN1,461.73 Date: 17-Nov-2026 17:47")
+        assertNotNull(result.eventAtEpochMillis)
+        assertFalse(result.eventDateOnly)
+    }
+
+    @Test fun discardsImplausibleEventDateInsteadOfTrustingIt() {
+        val result = success("GTBank", "Acct: 0488758461 Amt: NGN500.00 DR Avail Bal: NGN1,461.73 Date: 02-Aug-2019 17:47")
+        assertNull(result.eventAtEpochMillis)
+    }
+
+    @Test fun shortAliasesOnlyMatchWholeWords() {
+        assertEquals("UBA", parser.identifyInstitution("UBA"))
+        assertNull(parser.identifyInstitution("Cuban Restaurant"))
+        assertEquals("GTBank", parser.identifyInstitution("GTB"))
+    }
+
     @Test fun doesNotTreatBankNameAsAnAccountIdentifier() {
         val result = success("ZenithBank", "Acct:226****071 DT:15-11-2026 04:53:28 CR Amt:9,000.00 Bal:15,135.75")
         assertEquals("226****071", result.accountHint)

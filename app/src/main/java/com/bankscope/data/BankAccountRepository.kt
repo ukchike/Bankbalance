@@ -22,14 +22,15 @@ class BankAccountRepository(private val dao: BankAccountDao) {
         dao.insertAccount(
             BankAccountEntity(
                 accountId = id,
-                institutionName = institution.trim(),
+                institutionName = com.bankscope.parser.Institutions.canonical(institution),
                 accountIdentifier = identifier.trim(),
                 currencyCode = normalizedCurrency,
                 accountType = accountType?.trim()?.takeIf { it.isNotEmpty() },
                 latestBalanceAmount = amount,
                 latestBalanceType = if (amount == null) "UNKNOWN" else "MANUAL",
                 latestBalanceEventAt = if (amount == null) null else now,
-                lastReceivedAt = if (amount == null) null else now
+                lastReceivedAt = if (amount == null) null else now,
+                latestBalanceSource = if (amount == null) null else "MANUAL"
             )
         )
         if (amount != null) {

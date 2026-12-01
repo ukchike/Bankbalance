@@ -21,8 +21,11 @@ class FakeBankAccountDao : BankAccountDao {
 
     override fun observeAllAccounts(): Flow<List<BankAccountEntity>> = accountsFlow
 
-    override suspend fun getAccountsForInstitution(institution: String, currency: String): List<BankAccountEntity> =
-        accounts.filter { it.institutionName.equals(institution, ignoreCase = true) && it.currencyCode.equals(currency, ignoreCase = true) }
+    override suspend fun updateAccountIdentifier(accountId: String, identifier: String) {
+        val index = accounts.indexOfFirst { it.accountId == accountId }
+        if (index >= 0) accounts[index] = accounts[index].copy(accountIdentifier = identifier)
+        accountsFlow.value = accounts.toList()
+    }
 
     override suspend fun insertAccount(account: BankAccountEntity) {
         accounts.add(account)
@@ -85,26 +88,24 @@ class FakeBankAccountDao : BankAccountDao {
         accountId: String,
         amount: String,
         balanceType: String,
-        eventAt: Long?,
-        receivedAt: Long
-    ) {
+        eventAt: Long,
+        receivedAt: Long,
+        source: String
+    ): Int {
         val index = accounts.indexOfFirst { it.accountId == accountId }
-        if (index < 0) return
+        if (index < 0) return 0
         val current = accounts[index]
-        val shouldUpdate = when {
-            current.latestBalanceEventAt == null -> true
-            eventAt != null -> eventAt >= current.latestBalanceEventAt
-            else -> current.lastReceivedAt == null || receivedAt >= current.lastReceivedAt
-        }
-        if (shouldUpdate) {
-            accounts[index] = current.copy(
-                latestBalanceAmount = amount,
-                latestBalanceType = balanceType,
-                latestBalanceEventAt = eventAt,
-                lastReceivedAt = receivedAt
-            )
-            accountsFlow.value = accounts.toList()
-        }
+        val previous = current.latestBalanceEventAt
+        if (previous != null && eventAt < previous) return 0
+        accounts[index] = current.copy(
+            latestBalanceAmount = amount,
+            latestBalanceType = balanceType,
+            latestBalanceEventAt = eventAt,
+            lastReceivedAt = receivedAt,
+            latestBalanceSource = source
+        )
+        accountsFlow.value = accounts.toList()
+        return 1
     }
 
     override suspend fun setManualBalance(accountId: String, amount: String, eventAt: Long) {
@@ -114,7 +115,8 @@ class FakeBankAccountDao : BankAccountDao {
                 latestBalanceAmount = amount,
                 latestBalanceType = "MANUAL",
                 latestBalanceEventAt = eventAt,
-                lastReceivedAt = eventAt
+                lastReceivedAt = eventAt,
+                latestBalanceSource = "MANUAL"
             )
             accountsFlow.value = accounts.toList()
         }

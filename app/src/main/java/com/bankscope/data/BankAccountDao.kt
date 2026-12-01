@@ -12,8 +12,8 @@ interface BankAccountDao {
     @Query("SELECT * FROM bank_accounts ORDER BY institutionName COLLATE NOCASE, accountIdentifier")
     fun observeAllAccounts(): Flow<List<BankAccountEntity>>
 
-    @Query("SELECT * FROM bank_accounts WHERE lower(institutionName) = lower(:institution) AND upper(currencyCode) = upper(:currency)")
-    suspend fun getAccountsForInstitution(institution: String, currency: String): List<BankAccountEntity>
+    @Query("UPDATE bank_accounts SET accountIdentifier = :identifier WHERE accountId = :accountId")
+    suspend fun updateAccountIdentifier(accountId: String, identifier: String)
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAccount(account: BankAccountEntity)
@@ -51,26 +51,30 @@ interface BankAccountDao {
     @Query("UPDATE bank_accounts SET isHidden = :hidden WHERE accountId = :accountId")
     suspend fun setHidden(accountId: String, hidden: Boolean)
 
+    /**
+     * Refreshes the dashboard balance only if [eventAt] is at least as recent as the balance
+     * already shown, so an older SMS read later (e.g. during a full inbox scan) never overwrites a
+     * newer one. Callers always supply a time: the bank's stated event time when it could be read,
+     * otherwise the time the SMS/notification arrived. Returns the number of rows updated.
+     */
     @Query("""
         UPDATE bank_accounts
         SET latestBalanceAmount = :amount,
             latestBalanceType = :balanceType,
             latestBalanceEventAt = :eventAt,
-            lastReceivedAt = :receivedAt
+            lastReceivedAt = :receivedAt,
+            latestBalanceSource = :source
         WHERE accountId = :accountId
-          AND (
-            latestBalanceEventAt IS NULL
-            OR (:eventAt IS NOT NULL AND :eventAt >= latestBalanceEventAt)
-            OR (:eventAt IS NULL AND latestBalanceEventAt IS NULL AND (lastReceivedAt IS NULL OR :receivedAt >= lastReceivedAt))
-          )
+          AND (latestBalanceEventAt IS NULL OR :eventAt >= latestBalanceEventAt)
     """)
     suspend fun updateLatestBalanceIfNewer(
         accountId: String,
         amount: String,
         balanceType: String,
-        eventAt: Long?,
-        receivedAt: Long
-    )
+        eventAt: Long,
+        receivedAt: Long,
+        source: String
+    ): Int
 
     /**
      * Unconditionally applies a manually-entered balance correction, bypassing the
@@ -83,7 +87,8 @@ interface BankAccountDao {
         SET latestBalanceAmount = :amount,
             latestBalanceType = 'MANUAL',
             latestBalanceEventAt = :eventAt,
-            lastReceivedAt = :eventAt
+            lastReceivedAt = :eventAt,
+            latestBalanceSource = 'MANUAL'
         WHERE accountId = :accountId
     """)
     suspend fun setManualBalance(accountId: String, amount: String, eventAt: Long)

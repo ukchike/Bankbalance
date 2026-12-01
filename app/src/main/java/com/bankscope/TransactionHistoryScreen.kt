@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
+import com.bankscope.data.AccountMatcher
 import com.bankscope.data.BankAccountDao
 import com.bankscope.data.BankAccountEntity
 import com.bankscope.data.BudgetEntity
@@ -169,9 +170,9 @@ fun TransactionHistoryScreen(dao: BankAccountDao, accounts: List<BankAccountEnti
             text = {
                 Column {
                     Text("Choose the correct account with matching institution and currency.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    accounts.filter { it.institutionName.equals(row.institutionName, true) && it.currencyCode.equals(row.currencyCode, true) }.forEach { account ->
+                    accounts.filter { AccountMatcher.sameInstitution(it.institutionName, row.institutionName) && it.currencyCode.equals(row.currencyCode, true) }.forEach { account ->
                         TextButton(onClick = { scope.launch { dao.assignTransaction(row.transactionId, account.accountId) }; assigning = null }) {
-                            Text("${account.institutionName} ••${account.accountIdentifier.takeLast(4)} (${account.currencyCode})")
+                            Text("${account.institutionName} ••${AccountMatcher.displaySuffix(account.accountIdentifier)} (${account.currencyCode})")
                         }
                     }
                 }

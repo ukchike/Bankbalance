@@ -16,5 +16,7 @@ data class BankAccountEntity(
     val lastReceivedAt: Long? = null,
     val isIncluded: Boolean = true,
     val isHidden: Boolean = false,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    /** Where the current balance came from: SMS, NOTIFICATION or MANUAL. */
+    val latestBalanceSource: String? = null
 )

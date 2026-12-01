@@ -34,7 +34,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import com.bankscope.notifications.NotificationAccess
 import com.bankscope.notifications.SmsInboxImporter
+import com.bankscope.notifications.SmsScanResult
+import com.bankscope.notifications.SmsScanState
 import com.bankscope.notifications.NotificationDiagnostics
+import com.bankscope.data.AccountMatcher
 import com.bankscope.data.BankAccountEntity
 import com.bankscope.data.BankAccountRepository
 import com.bankscope.data.BankBalanceDatabase
@@ -52,11 +55,19 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    /** Bumped every time the app comes to the foreground, which triggers an SMS scan. */
+    private val resumeCount = mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val dao = BankBalanceDatabase.getInstance(this).bankAccountDao()
         val repository = BankAccountRepository(dao)
-        setContent { BankBalanceApp(repository, dao) }
+        setContent { BankBalanceApp(repository, dao, resumeCount.intValue) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumeCount.intValue++
     }
 }
 
@@ -64,11 +75,10 @@ private enum class AppTab(val label: String) { DASHBOARD("Dashboard"), ACCOUNTS(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BankBalanceApp(repository: BankAccountRepository, dao: com.bankscope.data.BankAccountDao) {
+private fun BankBalanceApp(repository: BankAccountRepository, dao: com.bankscope.data.BankAccountDao, resumeCount: Int) {
     var selectedTab by remember { mutableStateOf(AppTab.DASHBOARD) }
     var showAddDialog by remember { mutableStateOf(false) }
-    var smsImportMessage by remember { mutableStateOf<String?>(null) }
-    var importingSms by remember { mutableStateOf(false) }
+    var scanning by remember { mutableStateOf(false) }
     var showDiagnostics by remember { mutableStateOf(false) }
     var diagnosticSnapshot by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var showOverflowMenu by remember { mutableStateOf(false) }
@@ -92,19 +102,39 @@ private fun BankBalanceApp(repository: BankAccountRepository, dao: com.bankscope
             }
         }
     }
-    val smsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) {
-            importingSms = true
-            scope.launch {
-                val result = runCatching { SmsInboxImporter(context, dao).importRecent(90) }
-                smsImportMessage = result.fold(
-                    { result -> "Scanned " + result.scanned + " SMS messages. Imported " + result.imported + " transactions; " + result.ignored + " were not recognised." },
-                    { error -> "SMS import failed: " + (error.message ?: "Unknown error") }
-                )
-                importingSms = false
-            }
-        } else smsImportMessage = "SMS permission was not granted. No messages were read."
+    val importer = remember { SmsInboxImporter(context, dao) }
+    var smsGranted by remember { mutableStateOf(importer.hasPermission()) }
+    var lastScan by remember { mutableStateOf(SmsScanState(context).lastResult) }
+    var scanError by remember { mutableStateOf<String?>(null) }
+
+    fun runScan(full: Boolean) {
+        if (scanning || !importer.hasPermission()) return
+        scanning = true
+        scanError = null
+        scope.launch {
+            runCatching { importer.scan(fullRescan = full) }
+                .onSuccess { result -> if (result != null) lastScan = result }
+                .onFailure { scanError = it.message ?: it.javaClass.simpleName }
+            scanning = false
+        }
     }
+
+    val smsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        smsGranted = results[Manifest.permission.READ_SMS] == true || importer.hasPermission()
+        if (smsGranted) runScan(full = true)
+    }
+    val onboarding = remember { context.getSharedPreferences("onboarding", 0) }
+    LaunchedEffect(Unit) {
+        if (!importer.hasPermission() && !onboarding.getBoolean("asked_sms", false)) {
+            onboarding.edit().putBoolean("asked_sms", true).apply()
+            smsPermissionLauncher.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS))
+        }
+    }
+    LaunchedEffect(resumeCount) {
+        smsGranted = importer.hasPermission()
+        if (smsGranted) runScan(full = false)
+    }
+    val requestSms = { smsPermissionLauncher.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS)) }
     val appearance = remember { context.getSharedPreferences("appearance", 0) }
     var themeChoice by remember { mutableStateOf(appearance.getString("theme", "SYSTEM") ?: "SYSTEM") }
     var showThemeMenu by remember { mutableStateOf(false) }
@@ -151,9 +181,12 @@ private fun BankBalanceApp(repository: BankAccountRepository, dao: com.bankscope
                                     NotificationAccess.openSettings(context); showOverflowMenu = false
                                 })
                                 DropdownMenuItem(
-                                    text = { Text(if (importingSms) "Importing…" else "Import SMS") },
-                                    enabled = !importingSms,
-                                    onClick = { smsPermissionLauncher.launch(Manifest.permission.READ_SMS); showOverflowMenu = false }
+                                    text = { Text(if (scanning) "Scanning…" else "Rescan all SMS (last 180 days)") },
+                                    enabled = !scanning,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        if (importer.hasPermission()) runScan(full = true) else requestSms()
+                                    }
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Export all data") },
@@ -206,7 +239,21 @@ private fun BankBalanceApp(repository: BankAccountRepository, dao: com.bankscope
                 label = "tab-content"
             ) { tab ->
                 when (tab) {
-                    AppTab.DASHBOARD -> DashboardScreen(visibleAccounts, totals, onAdjustBalance = { adjustingAccount = it })
+                    AppTab.DASHBOARD -> DashboardScreen(
+                        accounts = visibleAccounts,
+                        totals = totals,
+                        sync = SyncStatus(
+                            smsGranted = smsGranted,
+                            notificationsGranted = NotificationAccess.isGranted(context),
+                            scanning = scanning,
+                            lastScan = lastScan,
+                            error = scanError
+                        ),
+                        onScanNow = { if (smsGranted) runScan(full = false) else requestSms() },
+                        onGrantSms = requestSms,
+                        onEnableNotifications = { NotificationAccess.openSettings(context) },
+                        onAdjustBalance = { adjustingAccount = it }
+                    )
                     AppTab.ACCOUNTS -> AccountsScreen(
                         accounts,
                         onIncludeChange = { id, value -> scope.launch { repository.setIncluded(id, value) } },
@@ -219,8 +266,6 @@ private fun BankBalanceApp(repository: BankAccountRepository, dao: com.bankscope
         }
 
         if (showDiagnostics) AlertDialog(onDismissRequest = { showDiagnostics = false }, title = { Text("Capture diagnostics") }, text = { Column { Text("Notification access: " + if (NotificationAccess.isGranted(context)) "Granted" else "Not granted"); diagnosticSnapshot.forEach { (key, value) -> Text(key.replace("_", " ").replaceFirstChar { it.uppercase() } + ": " + value) } } }, confirmButton = { TextButton(onClick = { diagnosticSnapshot = NotificationDiagnostics(context).snapshot() }) { Text("Refresh") } }, dismissButton = { TextButton(onClick = { showDiagnostics = false }) { Text("Close") } })
-
-        smsImportMessage?.let { message -> AlertDialog(onDismissRequest = { smsImportMessage = null }, title = { Text("SMS import result") }, text = { Text(message) }, confirmButton = { TextButton(onClick = { smsImportMessage = null }) { Text("Close") } }) }
 
         exportMessage?.let { message -> AlertDialog(onDismissRequest = { exportMessage = null }, title = { Text("Export data") }, text = { Text(message) }, confirmButton = { TextButton(onClick = { exportMessage = null }) { Text("Close") } }) }
 
@@ -251,27 +296,44 @@ private fun BankBalanceApp(repository: BankAccountRepository, dao: com.bankscope
     }
 }
 
+private data class SyncStatus(
+    val smsGranted: Boolean,
+    val notificationsGranted: Boolean,
+    val scanning: Boolean,
+    val lastScan: SmsScanResult?,
+    val error: String?
+)
+
 @Composable
 private fun DashboardScreen(
     accounts: List<BankAccountEntity>,
     totals: Map<String, BigDecimal>,
+    sync: SyncStatus,
+    onScanNow: () -> Unit,
+    onGrantSms: () -> Unit,
+    onEnableNotifications: () -> Unit,
     onAdjustBalance: (BankAccountEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val sortedAccounts = accounts.sortedWith(
+        compareByDescending<BankAccountEntity> { it.latestBalanceAmount != null }
+            .thenByDescending { it.latestBalanceEventAt ?: 0L }
+    )
     LazyColumn(
         modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        item { LargeTitleHeader("Balances", "Across every included account") }
+        item { LargeTitleHeader("Balances", "All your accounts, from your bank SMS") }
         item {
             if (totals.isEmpty()) {
                 GroupedCard(Modifier.appleCardShadow()) {
                     GroupedRow(showDivider = false, verticalPadding = 20.dp) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("No balances recorded yet", style = MaterialTheme.typography.titleMedium)
+                            Text("No balances yet", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "Add an account and enter its latest reported balance, or enable notifications to connect supported banking apps.",
+                                if (sync.smsGranted) "Your accounts appear here automatically once a bank SMS with a balance is found."
+                                else "Allow SMS access and your accounts and balances will be found automatically.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -295,21 +357,22 @@ private fun DashboardScreen(
                 }
             }
         }
+        item { SyncCard(sync, onScanNow, onGrantSms, onEnableNotifications) }
         item { Text("Accounts", style = MaterialTheme.typography.titleLarge) }
-        if (accounts.isEmpty()) {
+        if (sortedAccounts.isEmpty()) {
             item {
                 Text(
-                    "No visible accounts. Add an account or unhide one in Account management.",
+                    "No accounts yet. They're added automatically from bank SMS, or tap + to add one by hand.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         } else {
-            items(accounts, key = { it.accountId }) { account -> AccountBalanceCard(account, onAdjustBalance = { onAdjustBalance(account) }) }
+            items(sortedAccounts, key = { it.accountId }) { account -> AccountBalanceCard(account, onAdjustBalance = { onAdjustBalance(account) }) }
         }
         item {
             Text(
-                "Balances are reported observations, not live bank balances. Totals are separated by currency.",
+                "Balances are the latest ones your bank reported by SMS or notification, not live figures. Totals are separated by currency.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -318,7 +381,61 @@ private fun DashboardScreen(
 }
 
 @Composable
+private fun SyncCard(sync: SyncStatus, onScanNow: () -> Unit, onGrantSms: () -> Unit, onEnableNotifications: () -> Unit) {
+    GroupedCard(Modifier.appleCardShadow()) {
+        GroupedRow(showDivider = !sync.notificationsGranted, verticalPadding = 14.dp) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        when {
+                            !sync.smsGranted -> "SMS access needed"
+                            sync.scanning -> "Scanning your SMS…"
+                            else -> "Reading bank SMS automatically"
+                        },
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    val detail = when {
+                        !sync.smsGranted -> "BankBalance reads only bank alerts, on this phone. Nothing is uploaded."
+                        sync.error != null -> "Last scan failed: ${sync.error}"
+                        sync.lastScan != null -> {
+                            val s = sync.lastScan
+                            "Last scan ${formatTime(s.completedAt)} · ${s.bankMessages} bank alert(s), ${s.balancesUpdated} balance update(s)" +
+                                if (s.accountsCreated > 0) ", ${s.accountsCreated} new account(s)" else ""
+                        }
+                        else -> "Not scanned yet"
+                    }
+                    Text(detail, style = MaterialTheme.typography.bodySmall, color = if (sync.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (sync.scanning) {
+                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                } else if (sync.smsGranted) {
+                    TextButton(onClick = onScanNow) { Text("Scan now") }
+                } else {
+                    Button(onClick = onGrantSms, shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) { Text("Allow") }
+                }
+            }
+        }
+        if (!sync.notificationsGranted) {
+            GroupedRow(showDivider = false, verticalPadding = 12.dp) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Optional: also read alerts from banking apps (OPay, PalmPay, Moniepoint…)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onEnableNotifications) { Text("Enable") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AccountBalanceCard(account: BankAccountEntity, onAdjustBalance: () -> Unit) {
+    val suffix = AccountMatcher.displaySuffix(account.accountIdentifier)
+    val asAt = account.latestBalanceEventAt ?: account.lastReceivedAt
+    val isStale = asAt != null && System.currentTimeMillis() - asAt > STALE_AFTER_MILLIS
     GroupedCard(Modifier.appleCardShadow()) {
         GroupedRow(showDivider = false, verticalPadding = 14.dp) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -327,37 +444,50 @@ private fun AccountBalanceCard(account: BankAccountEntity, onAdjustBalance: () -
                         InitialsAvatar(account.institutionName.filter(Char::isLetter).take(2).uppercase())
                         Column {
                             Text(account.institutionName, style = MaterialTheme.typography.titleMedium)
-                            Text("••${account.accountIdentifier.takeLast(4)} · ${account.currencyCode}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                (if (suffix.isNotEmpty()) "••$suffix · " else "") + account.currencyCode,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                     Text(
-                        account.latestBalanceAmount?.let { "${account.currencyCode} ${formatMoney(BigDecimal(it))}" } ?: "Balance unavailable",
+                        account.latestBalanceAmount?.let { "${account.currencyCode} ${formatMoney(BigDecimal(it))}" } ?: "No balance yet",
                         style = MaterialTheme.typography.titleMedium
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    StatusPill(
-                        text = if (account.isIncluded) "Included in totals" else "Excluded from totals",
-                        tint = if (account.isIncluded) AppleSemantics.Positive else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (account.latestBalanceType == "MANUAL") {
-                        StatusPill(text = "Manually set", tint = AppleSemantics.Warning)
-                    }
-                }
-                account.lastReceivedAt?.let {
+                if (asAt != null) {
                     Text(
-                        "Last recorded ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it))}",
+                        "As at ${formatTime(asAt)} · ${sourceLabel(account.latestBalanceSource, account.latestBalanceType)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                TextButton(onClick = onAdjustBalance, contentPadding = PaddingValues(0.dp)) {
-                    Text("Adjust balance")
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!account.isIncluded) StatusPill(text = "Excluded from totals", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (account.latestBalanceSource == "MANUAL" || (account.latestBalanceSource == null && account.latestBalanceType == "MANUAL")) {
+                        StatusPill(text = "Manually set", tint = AppleSemantics.Warning)
+                    }
+                    if (isStale) StatusPill(text = "Not updated in 7+ days", tint = AppleSemantics.Warning)
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onAdjustBalance, contentPadding = PaddingValues(0.dp)) { Text("Adjust") }
                 }
             }
         }
     }
 }
+
+private const val STALE_AFTER_MILLIS = 7L * 24 * 60 * 60 * 1000
+
+private fun sourceLabel(source: String?, balanceType: String): String = when (source) {
+    "SMS" -> "from SMS"
+    "NOTIFICATION" -> "from app notification"
+    "MANUAL" -> "entered by you"
+    else -> if (balanceType == "MANUAL") "entered by you" else "reported"
+}
+
+private fun formatTime(millis: Long): String =
+    java.text.SimpleDateFormat("d MMM yyyy, h:mm a", Locale.getDefault()).format(java.util.Date(millis))
 
 @Composable
 private fun StatusPill(text: String, tint: androidx.compose.ui.graphics.Color) {
@@ -392,7 +522,7 @@ private fun AccountsScreen(
                         InitialsAvatar(account.institutionName.filter(Char::isLetter).take(2).uppercase())
                         Column {
                             Text(account.institutionName, style = MaterialTheme.typography.titleMedium)
-                            Text("••${account.accountIdentifier.takeLast(4)} · ${account.currencyCode}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("••${AccountMatcher.displaySuffix(account.accountIdentifier)} · ${account.currencyCode}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -431,7 +561,7 @@ private fun AccountsScreen(
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
             shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-            title = { Text("Delete ${account.institutionName} ••${account.accountIdentifier.takeLast(4)}?") },
+            title = { Text("Delete ${account.institutionName} ••${AccountMatcher.displaySuffix(account.accountIdentifier)}?") },
             text = { Text("This permanently deletes the account and all of its balance and transaction history. This cannot be undone.") },
             confirmButton = {
                 TextButton(onClick = { onDeleteAccount(account.accountId); pendingDelete = null }) {
@@ -511,7 +641,7 @@ private fun AdjustBalanceDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "${account.institutionName} ••${account.accountIdentifier.takeLast(4)}",
+                    "${account.institutionName} ••${AccountMatcher.displaySuffix(account.accountIdentifier)}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
