@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A drawable with corners, rather than GlanceModifier.cornerRadius, so widgets are rounded on
+     Android 8-11 too (cornerRadius only works from Android 12). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/widget_surface" />
+    <corners android:radius="22dp" />
+</shape>

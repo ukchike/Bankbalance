@@ -59,6 +59,19 @@ class WidgetSnapshotTest {
         assertNull(s.latestAt)
     }
 
+    @Test fun `whole-unit format rounds half up for the strip widget`() {
+        assertEquals("134,105", WidgetSnapshot.moneyWhole(BigDecimal("134104.60")))
+        assertEquals("1,430", WidgetSnapshot.moneyWhole(BigDecimal("1429.50")))
+        assertEquals("131,555", WidgetSnapshot.moneyWhole(BigDecimal("131555.00")))
+    }
+
+    @Test fun `total amount shrinks as it gets longer so it never truncates`() {
+        assertEquals(24f, fittingSize("₦9,999.00").value, 0f)
+        assertEquals(21f, fittingSize("₦134,104.60").value, 0f)
+        assertEquals(18f, fittingSize("₦1,234,104.60").value, 0f)
+        assertEquals(15f, fittingSize("₦12,341,104.60").value, 0f)
+    }
+
     @Test fun `as-at labels are absolute so they never go stale`() {
         val tz = TimeZone.getDefault()
         TimeZone.setDefault(TimeZone.getTimeZone("Africa/Lagos"))

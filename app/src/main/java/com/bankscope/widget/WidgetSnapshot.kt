@@ -65,6 +65,13 @@ data class WidgetSnapshot(
                 maximumFractionDigits = 2
             }.format(amount)
 
+        /** Nearest whole unit, for tight layouts: 134104.60 -> "134,105". */
+        fun moneyWhole(amount: BigDecimal): String =
+            NumberFormat.getNumberInstance(Locale.US).apply {
+                maximumFractionDigits = 0
+                roundingMode = java.math.RoundingMode.HALF_UP
+            }.format(amount)
+
         fun currencySymbol(code: String): String = when (code.uppercase()) {
             "NGN" -> "₦"
             "USD" -> "$"
