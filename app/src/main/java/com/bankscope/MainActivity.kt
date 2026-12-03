@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val dao = BankBalanceDatabase.getInstance(this).bankAccountDao()
         val repository = BankAccountRepository(dao)
+        com.bankscope.widget.BalanceRefreshWorker.schedule(this)
         setContent { BankBalanceApp(repository, dao, resumeCount.intValue) }
     }
 
@@ -148,6 +149,8 @@ private fun BankBalanceApp(repository: BankAccountRepository, dao: com.bankscope
         else -> androidx.compose.foundation.isSystemInDarkTheme()
     }
     val accounts by repository.observeAll().collectAsState(initial = emptyList())
+    // Any change made in the app (scan, manual adjust, add/delete/hide) is reflected on the widgets.
+    LaunchedEffect(accounts) { com.bankscope.widget.BalanceWidgets.updateAll(context) }
     val visibleAccounts = accounts.filter { !it.isHidden }
     val totals = accounts.filter { it.isIncluded && it.latestBalanceAmount != null }
         .groupBy { it.currencyCode }
@@ -166,7 +169,14 @@ private fun BankBalanceApp(repository: BankAccountRepository, dao: com.bankscope
                         containerColor = MaterialTheme.colorScheme.background.copy(alpha = 0.92f)
                     ),
                     title = {
-                        Text("BankBalance", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            androidx.compose.foundation.Image(
+                                painter = androidx.compose.ui.res.painterResource(R.drawable.ic_logo),
+                                contentDescription = null,
+                                modifier = Modifier.size(30.dp)
+                            )
+                            Text("BankBalance", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge)
+                        }
                     },
                     actions = {
                         IconButton(onClick = { showAddDialog = true }) {

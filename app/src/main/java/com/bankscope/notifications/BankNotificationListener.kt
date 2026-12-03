@@ -61,6 +61,7 @@ class BankNotificationListener : NotificationListenerService() {
                         val dao = BankBalanceDatabase.getInstance(applicationContext).bankAccountDao()
                         val outcome = MessageIngestor(dao).ingest(parsed, source, receivedAt)
                         diagnostics.recordParsed(parsed.institution, outcome.balanceUpdated || outcome.transactionRecorded)
+                        if (outcome.balanceUpdated) com.bankscope.widget.BalanceWidgets.updateAll(applicationContext)
                     }
                     is BankParseResult.Rejected -> {
                         diagnostics.recordIgnored(result.reason)

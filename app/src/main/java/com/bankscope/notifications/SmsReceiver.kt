@@ -8,6 +8,7 @@ import android.util.Log
 import com.bankscope.data.BankBalanceDatabase
 import com.bankscope.data.MessageIngestor
 import com.bankscope.parser.NigerianBankMessageParser
+import com.bankscope.widget.BalanceWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,9 +35,10 @@ class SmsReceiver : BroadcastReceiver() {
                 val dao = BankBalanceDatabase.getInstance(appContext).bankAccountDao()
                 val parser = NigerianBankMessageParser()
                 val ingestor = MessageIngestor(dao)
-                messages.forEach { (address, body, receivedAt) ->
+                val anyBankAlert = messages.map { (address, body, receivedAt) ->
                     SmsInboxImporter.ingestSms(parser, ingestor, address, body, receivedAt)
-                }
+                }.any { it != null }
+                if (anyBankAlert) BalanceWidgets.updateAll(appContext)
             } catch (error: Exception) {
                 Log.e(TAG, "Failed to process incoming SMS", error)
             } finally {
