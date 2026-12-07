@@ -91,11 +91,24 @@ private fun BankBalanceApp(repository: BankAccountRepository, dao: com.bankscope
                         }
                     },
                     actions = {
+                        TextButton(onClick = { showAddDialog = true }) { Text("Add") }
                         Box {
-                            TextButton(onClick = { showThemeMenu = true }) { Text(if (themeChoice == "SYSTEM") "Theme" else themeChoice.lowercase().replaceFirstChar { it.uppercase() }) }
+                            IconButton(onClick = { showThemeMenu = true }) { Text("⋮", style = MaterialTheme.typography.titleLarge) }
                             DropdownMenu(expanded = showThemeMenu, onDismissRequest = { showThemeMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(if (importingSms) "Importing SMS…" else "Import SMS") },
+                                    enabled = !importingSms,
+                                    onClick = { showThemeMenu = false; smsPermissionLauncher.launch(Manifest.permission.READ_SMS) }
+                                )
+                                DropdownMenuItem(text = { Text("Notification access") }, onClick = { showThemeMenu = false; NotificationAccess.openSettings(context) })
+                                DropdownMenuItem(text = { Text("Diagnostics") }, onClick = {
+                                    showThemeMenu = false
+                                    diagnosticSnapshot = NotificationDiagnostics(context).snapshot(); showDiagnostics = true
+                                })
+                                HorizontalDivider()
                                 listOf("SYSTEM", "LIGHT", "DARK").forEach { choice ->
-                                    DropdownMenuItem(text = { Text(choice.lowercase().replaceFirstChar { it.uppercase() }) }, onClick = {
+                                    val label = "Theme: " + choice.lowercase().replaceFirstChar { it.uppercase() }
+                                    DropdownMenuItem(text = { Text(if (themeChoice == choice) "✓ $label" else label) }, onClick = {
                                         themeChoice = choice
                                         appearance.edit().putString("theme", choice).apply()
                                         showThemeMenu = false
@@ -103,10 +116,6 @@ private fun BankBalanceApp(repository: BankAccountRepository, dao: com.bankscope
                                 }
                             }
                         }
-                        TextButton(onClick = { diagnosticSnapshot = NotificationDiagnostics(context).snapshot(); showDiagnostics = true }) { Text("Diagnostics") }
-                        TextButton(onClick = { NotificationAccess.openSettings(context) }) { Text("Notifications") }
-                        TextButton(enabled = !importingSms, onClick = { smsPermissionLauncher.launch(Manifest.permission.READ_SMS) }) { Text(if (importingSms) "Importing…" else "Import SMS") }
-                        TextButton(onClick = { showAddDialog = true }) { Text("Add account") }
                     }
                 )
             },
