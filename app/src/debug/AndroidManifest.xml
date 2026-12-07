@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Debug builds only: hosts the home-screen widgets in-app so they can be checked and
+         screenshotted without a launcher. Never part of the release APK. -->
+    <application>
+        <activity
+            android:name=".debug.WidgetGalleryActivity"
+            android:exported="true"
+            android:label="Widget gallery" />
+    </application>
+</manifest>

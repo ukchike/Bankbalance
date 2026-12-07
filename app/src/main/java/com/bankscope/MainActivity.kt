@@ -1,340 +1,417 @@
 package com.bankscope
 
-import android.os.Bundle
 import android.Manifest
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List as ListIcon
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
-import com.bankscope.notifications.NotificationAccess
-import com.bankscope.notifications.SmsInboxImporter
-import com.bankscope.notifications.NotificationDiagnostics
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
 import com.bankscope.data.BankAccountEntity
-import com.bankscope.data.BankAccountRepository
-import com.bankscope.data.BankBalanceDatabase
-import java.math.BigDecimal
-import java.text.NumberFormat
-import java.util.Locale
+import com.bankscope.notifications.NotificationAccess
+import com.bankscope.notifications.NotificationDiagnostics
+import com.bankscope.security.AppLock
+import com.bankscope.settings.AppSettings
+import com.bankscope.ui.MainViewModel
+import com.bankscope.ui.screens.*
+import com.bankscope.ui.theme.BankBalanceTheme
+import com.bankscope.widget.BalanceRefreshWorker
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+/** FragmentActivity (not plain ComponentActivity) because the biometric prompt needs fragments. */
+class MainActivity : FragmentActivity() {
+    private val viewModel: MainViewModel by viewModels()
+    private lateinit var settings: AppSettings
+
+    /** Bumped every time the app comes to the foreground, which triggers an SMS scan. */
+    private val resumeCount = mutableIntStateOf(0)
+    private val locked = mutableStateOf(false)
+    private val lockError = mutableStateOf<String?>(null)
+    private var backgroundedAt = 0L
+    private var authenticating = false
+    /** The prompt opens by itself once per lock; after Cancel the user taps "Unlock" (no prompt loop). */
+    private var autoPrompted = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val dao = BankBalanceDatabase.getInstance(this).bankAccountDao()
-        val repository = BankAccountRepository(dao)
-        setContent { BankBalanceApp(repository, dao) }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun BankBalanceApp(repository: BankAccountRepository, dao: com.bankscope.data.BankAccountDao) {
-    var selectedTab by remember { mutableIntStateOf(0) }
-    var showAddDialog by remember { mutableStateOf(false) }
-    var smsImportMessage by remember { mutableStateOf<String?>(null) }
-    var importingSms by remember { mutableStateOf(false) }
-    var showDiagnostics by remember { mutableStateOf(false) }
-    var diagnosticSnapshot by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val smsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) {
-            importingSms = true
-            scope.launch {
-                val result = runCatching { SmsInboxImporter(context, dao).importRecent(90) }
-                smsImportMessage = result.fold(
-                    { result -> "Scanned " + result.scanned + " SMS messages. Imported " + result.imported + " transactions; " + result.ignored + " were not recognised." },
-                    { error -> "SMS import failed: " + (error.message ?: "Unknown error") }
-                )
-                importingSms = false
-            }
-        } else smsImportMessage = "SMS permission was not granted. No messages were read."
-    }
-    val appearance = remember { context.getSharedPreferences("appearance", 0) }
-    var themeChoice by remember { mutableStateOf(appearance.getString("theme", "SYSTEM") ?: "SYSTEM") }
-    var showThemeMenu by remember { mutableStateOf(false) }
-    val useDarkTheme = when (themeChoice) {
-        "DARK" -> true
-        "LIGHT" -> false
-        else -> androidx.compose.foundation.isSystemInDarkTheme()
-    }
-    val accounts by repository.observeAll().collectAsState(initial = emptyList())
-    val visibleAccounts = accounts.filter { !it.isHidden }
-    val totals = accounts.filter { it.isIncluded && it.latestBalanceAmount != null }
-        .groupBy { it.currencyCode }
-        .mapValues { (_, rows) ->
-            rows.fold(BigDecimal.ZERO) { total, account ->
-                total + BigDecimal(account.latestBalanceAmount!!)
-            }
-        }
-
-    MaterialTheme(colorScheme = if (useDarkTheme) darkColorScheme() else lightColorScheme()) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Column {
-                            Text("BankBalance")
-                            Text("Personal balance monitor", style = MaterialTheme.typography.labelSmall)
-                        }
-                    },
-                    actions = {
-                        Box {
-                            TextButton(onClick = { showThemeMenu = true }) { Text(if (themeChoice == "SYSTEM") "Theme" else themeChoice.lowercase().replaceFirstChar { it.uppercase() }) }
-                            DropdownMenu(expanded = showThemeMenu, onDismissRequest = { showThemeMenu = false }) {
-                                listOf("SYSTEM", "LIGHT", "DARK").forEach { choice ->
-                                    DropdownMenuItem(text = { Text(choice.lowercase().replaceFirstChar { it.uppercase() }) }, onClick = {
-                                        themeChoice = choice
-                                        appearance.edit().putString("theme", choice).apply()
-                                        showThemeMenu = false
-                                    })
-                                }
-                            }
-                        }
-                        TextButton(onClick = { diagnosticSnapshot = NotificationDiagnostics(context).snapshot(); showDiagnostics = true }) { Text("Diagnostics") }
-                        TextButton(onClick = { NotificationAccess.openSettings(context) }) { Text("Notifications") }
-                        TextButton(enabled = !importingSms, onClick = { smsPermissionLauncher.launch(Manifest.permission.READ_SMS) }) { Text(if (importingSms) "Importing…" else "Import SMS") }
-                        TextButton(onClick = { showAddDialog = true }) { Text("Add account") }
-                    }
-                )
-            },
-            bottomBar = {
-                NavigationBar {
-                    NavigationBarItem(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        icon = { Text("₦") },
-                        label = { Text("Dashboard") }
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                        icon = { Text("≡") },
-                        label = { Text("Accounts") }
-                    )
-                    NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Text("₦") }, label = { Text("Transactions") })
-                }
-            }
-        ) { padding ->
-            when (selectedTab) {
-                0 -> DashboardScreen(visibleAccounts, totals, Modifier.padding(padding))
-                1 -> AccountsScreen(accounts, { id, value -> scope.launch { repository.setIncluded(id, value) } }, { id, value -> scope.launch { repository.setHidden(id, value) } }, Modifier.padding(padding))
-                else -> TransactionHistoryScreen(dao, accounts, Modifier.padding(padding))
-            }
-        }
-
-        if (showDiagnostics) AlertDialog(onDismissRequest = { showDiagnostics = false }, title = { Text("Capture diagnostics") }, text = { Column { Text("Notification access: " + if (NotificationAccess.isGranted(context)) "Granted" else "Not granted"); diagnosticSnapshot.forEach { (key, value) -> Text(key.replace("_", " ").replaceFirstChar { it.uppercase() } + ": " + value) } } }, confirmButton = { TextButton(onClick = { diagnosticSnapshot = NotificationDiagnostics(context).snapshot() }) { Text("Refresh") } }, dismissButton = { TextButton(onClick = { showDiagnostics = false }) { Text("Close") } })
-
-        smsImportMessage?.let { message -> AlertDialog(onDismissRequest = { smsImportMessage = null }, title = { Text("SMS import result") }, text = { Text(message) }, confirmButton = { TextButton(onClick = { smsImportMessage = null }) { Text("Close") } }) }
-
-        if (showAddDialog) {
-            AddAccountDialog(
-                onDismiss = { showAddDialog = false },
-                onSave = { bank, identifier, currency, type, balance ->
-                    scope.launch {
-                        repository.addAccount(bank, identifier, currency, type, balance)
-                        showAddDialog = false
-                    }
-                }
+        settings = AppSettings(this)
+        applySecureScreen()
+        locked.value = settings.appLock && AppLock.isAvailable(this)
+        BalanceRefreshWorker.schedule(this)
+        setContent {
+            AppRoot(
+                viewModel = viewModel,
+                resumeCount = resumeCount.intValue,
+                locked = locked.value,
+                lockError = lockError.value,
+                onUnlock = ::unlock,
+                onAppLockChange = ::setAppLock,
+                onSecureScreenChange = { settings.secureScreen = it; applySecureScreen() }
             )
         }
     }
-}
 
-@Composable
-private fun DashboardScreen(
-    accounts: List<BankAccountEntity>,
-    totals: Map<String, BigDecimal>,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Text("Included balances", style = MaterialTheme.typography.titleMedium)
-        if (totals.isEmpty()) {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("No balances recorded yet", style = MaterialTheme.typography.titleMedium)
-                    Text("Add an account and enter its latest reported balance. Use Enable notifications to connect supported Android app alerts.")
-                }
-            }
-        } else {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    totals.toSortedMap().forEach { (currency, total) ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Total $currency", style = MaterialTheme.typography.titleSmall)
-                            Text(formatMoney(total), style = MaterialTheme.typography.titleLarge)
-                        }
-                    }
-                }
-            }
+    override fun onStart() {
+        super.onStart()
+        val away = SystemClock.elapsedRealtime() - backgroundedAt
+        if (backgroundedAt > 0 && !authenticating && settings.appLock && AppLock.isAvailable(this) &&
+            away > AppSettings.RELOCK_AFTER_MILLIS
+        ) {
+            locked.value = true
+            autoPrompted = false
         }
-        Text("Accounts", style = MaterialTheme.typography.titleMedium)
-        if (accounts.isEmpty()) {
-            Text("No visible accounts. Add an account or unhide one in Account management.")
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(accounts, key = { it.accountId }) { account -> AccountBalanceCard(account) }
-            }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumeCount.intValue++
+        if (locked.value && !authenticating && !autoPrompted) {
+            autoPrompted = true
+            unlock()
         }
-        Text(
-            "Balances are reported observations, not live bank balances. Totals are separated by currency.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!authenticating) backgroundedAt = SystemClock.elapsedRealtime()
+    }
+
+    private fun applySecureScreen() {
+        if (settings.secureScreen) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    private fun unlock() {
+        if (authenticating) return
+        authenticating = true
+        lockError.value = null
+        AppLock.authenticate(
+            this,
+            onSuccess = { authenticating = false; locked.value = false; backgroundedAt = 0L },
+            onError = { authenticating = false; lockError.value = it.ifEmpty { null } }
+        )
+    }
+
+    /** Turning the lock on is confirmed with one successful unlock, so nobody is locked out by a broken setup. */
+    private fun setAppLock(enable: Boolean) {
+        if (!enable) { settings.appLock = false; return }
+        if (!AppLock.isAvailable(this)) return
+        authenticating = true
+        AppLock.authenticate(
+            this,
+            onSuccess = { authenticating = false; settings.appLock = true; viewModel.refreshPermissions() },
+            onError = { authenticating = false }
         )
     }
 }
 
+private enum class AppTab(val label: String) { DASHBOARD("Balances"), ACCOUNTS("Accounts"), TRANSACTIONS("Transactions"), SETTINGS("Settings") }
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AccountBalanceCard(account: BankAccountEntity) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(42.dp)) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(account.institutionName.filter(Char::isLetter).take(2).uppercase(), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+private fun AppRoot(
+    viewModel: MainViewModel,
+    resumeCount: Int,
+    locked: Boolean,
+    lockError: String?,
+    onUnlock: () -> Unit,
+    onAppLockChange: (Boolean) -> Unit,
+    onSecureScreenChange: (Boolean) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val accountsOrNull by viewModel.accountsOrNull.collectAsState()
+    val accounts = accountsOrNull.orEmpty()
+    val history by viewModel.history.collectAsState()
+    val sync by viewModel.sync.collectAsState()
+    val hideAmounts by viewModel.hideAmounts.collectAsState()
+    val theme by viewModel.theme.collectAsState()
+    val message by viewModel.message.collectAsState()
+
+    var tab by rememberSaveable { mutableStateOf(AppTab.DASHBOARD) }
+    var onboardingDone by remember { mutableStateOf(viewModel.settings.onboardingDone) }
+    var appLock by remember { mutableStateOf(viewModel.settings.appLock) }
+    var secureScreen by remember { mutableStateOf(viewModel.settings.secureScreen) }
+    var showAdd by remember { mutableStateOf(false) }
+    var openAccountId by rememberSaveable { mutableStateOf<String?>(null) }
+    var adjusting by remember { mutableStateOf<BankAccountEntity?>(null) }
+    var showDiagnostics by remember { mutableStateOf(false) }
+    var passwordFor by remember { mutableStateOf<String?>(null) } // "backup" | "restore" | "auto"
+    var autoStatus by remember { mutableStateOf(com.bankscope.backup.AutoBackup.status(context)) }
+    var autoTick by remember { mutableIntStateOf(0) }
+    var pendingPassword by remember { mutableStateOf<CharArray?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    fun askNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    val smsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        viewModel.refreshPermissions()
+        viewModel.scan(full = true)
+    }
+    val requestSms = { smsPermission.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS)) }
+    val backupFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val pw = pendingPassword
+        if (uri != null && pw != null) viewModel.backup(uri, pw)
+        pendingPassword = null
+    }
+    val restoreFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val pw = pendingPassword
+        if (uri != null && pw != null) viewModel.restore(uri, pw)
+        pendingPassword = null
+    }
+    val autoFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        val pw = pendingPassword
+        if (uri != null && pw != null) {
+            com.bankscope.backup.AutoBackup.enable(context, uri, pw)
+            autoTick++
+        }
+        pendingPassword = null
+    }
+    // Re-read the backup status for a while after starting a backup, until the job has finished.
+    LaunchedEffect(autoTick, resumeCount) {
+        repeat(12) {
+            autoStatus = com.bankscope.backup.AutoBackup.status(context)
+            kotlinx.coroutines.delay(5_000)
+        }
+    }
+    val exportFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) viewModel.exportPlain(uri)
+    }
+
+    /** Some phones (and stripped-down Android builds) have no file picker; never crash on that. */
+    fun safely(launch: () -> Unit) {
+        try { launch() } catch (e: android.content.ActivityNotFoundException) {
+            scope.launch { snackbar.showSnackbar("This phone has no file picker app, so a folder or file can't be chosen.") }
+        }
+    }
+    LaunchedEffect(resumeCount) {
+        viewModel.refreshPermissions()
+        viewModel.scan(full = false)
+    }
+    LaunchedEffect(message) {
+        message?.let { scope.launch { snackbar.showSnackbar(it) }; viewModel.messageShown() }
+    }
+
+    val dark = when (theme) {
+        "DARK" -> true
+        "LIGHT" -> false
+        else -> isSystemInDarkTheme()
+    }
+    BankBalanceTheme(useDarkTheme = dark) {
+        when {
+            locked -> {
+                LockScreen(onUnlock = onUnlock, error = lockError)
+                return@BankBalanceTheme
+            }
+            !onboardingDone -> {
+                OnboardingScreen(
+                    appLockAvailable = AppLock.isAvailable(context),
+                    onAllowSms = { enableLock ->
+                        viewModel.settings.onboardingDone = true
+                        onboardingDone = true
+                        if (enableLock) { onAppLockChange(true); appLock = true }
+                        requestSms()
+                    },
+                    onSkip = { viewModel.settings.onboardingDone = true; onboardingDone = true }
+                )
+                return@BankBalanceTheme
+            }
+        }
+
+        val visible = accounts.filter { !it.isHidden }
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(snackbar) },
+            topBar = {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Image(painterResource(R.drawable.ic_logo), contentDescription = null, modifier = Modifier.size(30.dp))
+                            Text("BankBalance", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge)
                         }
+                    },
+                    actions = {
+                        IconButton(onClick = { viewModel.setHideAmounts(!hideAmounts) }) {
+                            Icon(
+                                if (hideAmounts) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = if (hideAmounts) "Show balances" else "Hide balances"
+                            )
+                        }
+                        IconButton(onClick = { showAdd = true }) { Icon(Icons.Filled.Add, contentDescription = "Add account") }
                     }
-                    Column {
-                        Text(account.institutionName, style = MaterialTheme.typography.titleMedium)
-                        Text("••${account.accountIdentifier.takeLast(4)} · ${account.currencyCode}", style = MaterialTheme.typography.bodySmall)
+                )
+            },
+            bottomBar = {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    AppTab.entries.forEach { t ->
+                        NavigationBarItem(
+                            selected = tab == t,
+                            onClick = { tab = t },
+                            icon = {
+                                Icon(
+                                    when (t) {
+                                        AppTab.DASHBOARD -> Icons.Filled.AccountBalanceWallet
+                                        AppTab.ACCOUNTS -> Icons.AutoMirrored.Filled.ListIcon
+                                        AppTab.TRANSACTIONS -> Icons.Filled.Sms
+                                        AppTab.SETTINGS -> Icons.Filled.Settings
+                                    },
+                                    contentDescription = null // the label below already names the tab
+                                )
+                            },
+                            label = { Text(t.label) }
+                        )
                     }
                 }
-                Text(
-                    account.latestBalanceAmount?.let { "${account.currencyCode} ${formatMoney(BigDecimal(it))}" } ?: "Balance unavailable",
-                    style = MaterialTheme.typography.titleMedium
-                )
             }
-            Text(
-                if (account.isIncluded) "Included in totals" else "Excluded from totals",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (account.isIncluded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+        ) { padding ->
+            AnimatedContent(
+                targetState = tab,
+                modifier = Modifier.padding(padding),
+                transitionSpec = { fadeIn(tween(200)).togetherWith(fadeOut(tween(120))) },
+                label = "tab"
+            ) { current ->
+                when (current) {
+                    AppTab.DASHBOARD -> DashboardScreen(
+                        accounts = visible,
+                        loading = accountsOrNull == null,
+                        totals = viewModel.totals(accounts),
+                        history = history,
+                        sync = sync,
+                        hideAmounts = hideAmounts,
+                        onRefresh = { if (sync.smsGranted) viewModel.scan(full = false) else requestSms() },
+                        onGrantSms = requestSms,
+                        onEnableNotifications = { NotificationAccess.openSettings(context) },
+                        onOpenAccount = { openAccountId = it.accountId }
+                    )
+                    AppTab.ACCOUNTS -> AccountsScreen(
+                        accounts,
+                        onIncludeChange = { id, v -> viewModel.setIncluded(id, v) },
+                        onHiddenChange = { id, v -> viewModel.setHidden(id, v) },
+                        onMove = { id, d -> viewModel.move(id, d) },
+                        onDelete = { viewModel.delete(it) }
+                    )
+                    AppTab.TRANSACTIONS -> TransactionHistoryScreen(viewModel.dao, accounts)
+                    AppTab.SETTINGS -> SettingsScreen(
+                        SettingsState(
+                            appLock = appLock,
+                            appLockAvailable = AppLock.isAvailable(context),
+                            secureScreen = secureScreen,
+                            hideAmounts = hideAmounts,
+                            theme = theme,
+                            scanning = sync.scanning,
+                            notificationsGranted = sync.notificationsGranted,
+                            autoBackup = autoStatus
+                        ),
+                        SettingsActions(
+                            onAppLock = { onAppLockChange(it); appLock = it },
+                            onSecureScreen = { onSecureScreenChange(it); secureScreen = it },
+                            onHideAmounts = viewModel::setHideAmounts,
+                            onTheme = viewModel::setTheme,
+                            onRescan = { if (sync.smsGranted) viewModel.scan(full = true) else requestSms() },
+                            onNotificationAccess = { NotificationAccess.openSettings(context) },
+                            onDiagnostics = { showDiagnostics = true },
+                            onBackup = { passwordFor = "backup" },
+                            onRestore = { passwordFor = "restore" },
+                            onExportPlain = { safely { exportFile.launch("bankbalance-export.json") } },
+                            onAutoBackupOn = { passwordFor = "auto" },
+                            onAutoBackupOff = { com.bankscope.backup.AutoBackup.disable(context); autoTick++ },
+                            onAutoBackupNow = { com.bankscope.backup.AutoBackup.runNow(context); autoTick++ }
+                        )
+                    )
+                }
+            }
+        }
+
+        accounts.firstOrNull { it.accountId == openAccountId }?.let { account ->
+            AccountDetailSheet(
+                account = account,
+                history = history[account.accountId].orEmpty(),
+                hideAmounts = hideAmounts,
+                onDismiss = { openAccountId = null },
+                onSaveNickname = { viewModel.setNickname(account.accountId, it) },
+                onSaveAlert = {
+                    viewModel.setLowBalanceAlert(account.accountId, it)
+                    if (it.isNotBlank()) askNotificationPermission()
+                },
+                onAdjust = { adjusting = account }
             )
-            account.lastReceivedAt?.let {
-                Text(
-                    "Last recorded: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it))}",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
+        }
+        adjusting?.let { account ->
+            AdjustBalanceDialog(account = account, onDismiss = { adjusting = null }, onSave = { viewModel.adjustBalance(account, it); adjusting = null })
+        }
+        if (showAdd) {
+            AddAccountDialog(
+                onDismiss = { showAdd = false },
+                onSave = { bank, id, currency, type, balance -> viewModel.addAccount(bank, id, currency, type, balance); showAdd = false }
+            )
+        }
+        passwordFor?.let { mode ->
+            BackupPasswordDialog(
+                title = when (mode) { "backup" -> "Encrypted backup"; "auto" -> "Automatic weekly backup"; else -> "Restore backup" },
+                explanation = when (mode) {
+                    "backup" -> "Choose a password. You'll need it to restore — it can't be recovered if forgotten."
+                    "auto" -> "Choose a password for the weekly backups, then pick the folder to save them in. Write the password down: without it the backups can't be opened."
+                    else -> "Enter the password used when the backup was made."
+                },
+                confirm = mode != "restore",
+                onDismiss = { passwordFor = null },
+                onSubmit = { pw ->
+                    pendingPassword = pw
+                    passwordFor = null
+                    when (mode) {
+                        "backup" -> safely { backupFile.launch("bankbalance-backup.bbk") }
+                        "auto" -> safely { autoFolder.launch(null) }
+                        else -> safely { restoreFile.launch(arrayOf("*/*")) }
+                    }
+                }
+            )
+        }
+        if (showDiagnostics) {
+            val snapshot = remember { NotificationDiagnostics(context).snapshot() }
+            AlertDialog(
+                onDismissRequest = { showDiagnostics = false },
+                title = { Text("Diagnostics") },
+                text = {
+                    Column {
+                        Text("SMS access: " + if (sync.smsGranted) "Granted" else "Not granted")
+                        Text("Live SMS: " + if (viewModel.hasReceiveSms()) "On" else "Off")
+                        Text("Notification access: " + if (sync.notificationsGranted) "Granted" else "Not granted")
+                        snapshot.forEach { (k, v) -> Text(k.replace("_", " ").replaceFirstChar { it.uppercase() } + ": " + v) }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showDiagnostics = false }) { Text("Close") } }
+            )
         }
     }
 }
-
-@Composable
-private fun AccountsScreen(
-    accounts: List<BankAccountEntity>,
-    onIncludeChange: (String, Boolean) -> Unit,
-    onHiddenChange: (String, Boolean) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    if (accounts.isEmpty()) {
-        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No accounts added yet.") }
-        return
-    }
-    LazyColumn(
-        modifier = modifier.fillMaxSize().padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item { Text("Manage each account independently", style = MaterialTheme.typography.titleMedium) }
-        items(accounts, key = { it.accountId }) { account ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(account.institutionName, style = MaterialTheme.typography.titleMedium)
-                    Text("••${account.accountIdentifier.takeLast(4)} · ${account.currencyCode}", style = MaterialTheme.typography.bodySmall)
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Include in totals")
-                            Text("Exclude without deleting account history.", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Switch(checked = account.isIncluded, onCheckedChange = { onIncludeChange(account.accountId, it) })
-                    }
-                    HorizontalDivider()
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Show on dashboard")
-                            Text("Hiding does not stop notification collection.", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Switch(checked = !account.isHidden, onCheckedChange = { onHiddenChange(account.accountId, !it) })
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AddAccountDialog(
-    onDismiss: () -> Unit,
-    onSave: (String, String, String, String?, String?) -> Unit
-) {
-    var bank by remember { mutableStateOf("") }
-    var identifier by remember { mutableStateOf("") }
-    var currency by remember { mutableStateOf("NGN") }
-    var type by remember { mutableStateOf("") }
-    var balance by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Add bank account") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(bank, { bank = it; error = null }, label = { Text("Bank / institution") }, singleLine = true)
-                OutlinedTextField(identifier, { identifier = it }, label = { Text("Account number or identifier") }, singleLine = true)
-                OutlinedTextField(currency, { currency = it.uppercase() }, label = { Text("Currency (e.g. NGN, USD)") }, singleLine = true)
-                OutlinedTextField(type, { type = it }, label = { Text("Account type (optional)") }, singleLine = true)
-                OutlinedTextField(
-                    balance, { balance = it; error = null },
-                    label = { Text("Latest balance (optional)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true
-                )
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            }
-        },
-        confirmButton = {
-            Button(onClick = {
-                val validAmount = balance.isBlank() || runCatching {
-                    BigDecimal(balance.replace(",", ""))
-                }.isSuccess
-                when {
-                    bank.isBlank() || identifier.isBlank() || currency.trim().length != 3 ->
-                        error = "Enter a bank, account identifier and 3-letter currency code."
-                    !validAmount -> error = "Enter a valid balance amount."
-                    else -> onSave(bank, identifier, currency, type, balance.replace(",", "").takeIf { it.isNotBlank() })
-                }
-            }) { Text("Save account") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
-}
-
-private fun formatMoney(amount: BigDecimal): String =
-    NumberFormat.getNumberInstance(Locale.US).apply {
-        minimumFractionDigits = 2
-        maximumFractionDigits = 2
-    }.format(amount)

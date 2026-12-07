@@ -6,10 +6,12 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
+import java.util.concurrent.atomic.AtomicBoolean
 
 @Database(
     entities = [BankAccountEntity::class, BalanceObservationEntity::class, TransactionEntity::class, BudgetEntity::class],
-    version = 3,
+    version = 5,
     exportSchema = false
 )
 abstract class BankBalanceDatabase : RoomDatabase() {
@@ -60,14 +62,52 @@ abstract class BankBalanceDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE bank_accounts ADD COLUMN latestBalanceSource TEXT")
+                database.execSQL("UPDATE bank_accounts SET latestBalanceSource = 'MANUAL' WHERE latestBalanceType = 'MANUAL'")
+            }
+        }
+
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE bank_accounts ADD COLUMN nickname TEXT")
+                database.execSQL("ALTER TABLE bank_accounts ADD COLUMN sortOrder INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE bank_accounts ADD COLUMN lowBalanceAlert TEXT")
+            }
+        }
+
         @Volatile private var INSTANCE: BankBalanceDatabase? = null
+
+        /**
+         * The database is encrypted at rest with SQLCipher. The passphrase is random bytes held
+         * only in Keystore-backed [EncryptedSharedPreferences] (see [SecureKeyProvider]) — it is
+         * never hardcoded and never leaves the device. A plaintext database from a build that
+         * predates this change will not open against the encrypted factory; there is no
+         * automatic migration path for that one-time transition, since SQLCipher cannot read an
+         * unencrypted file as encrypted. A fresh install, or clearing app data once, is required
+         * when upgrading from such a build.
+         */
+        // Unlike the older net.sqlcipher.database API, this library has no loadLibs() helper and
+        // never calls System.loadLibrary itself anywhere in its Java code — the embedding app is
+        // responsible for loading its native library before the first database is opened.
+        private val nativeLibraryLoaded = AtomicBoolean(false)
+
         fun getInstance(context: Context): BankBalanceDatabase =
             INSTANCE ?: synchronized(this) {
-                INSTANCE ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    BankBalanceDatabase::class.java,
-                    "bankbalance.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { INSTANCE = it }
+                INSTANCE ?: run {
+                    val appContext = context.applicationContext
+                    if (nativeLibraryLoaded.compareAndSet(false, true)) {
+                        System.loadLibrary("sqlcipher")
+                    }
+                    val passphrase = SecureKeyProvider(appContext).getOrCreateDatabasePassphrase()
+                    val factory = SupportOpenHelperFactory(passphrase)
+                    Room.databaseBuilder(appContext, BankBalanceDatabase::class.java, "bankbalance.db")
+                        .openHelperFactory(factory)
+                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                        .build()
+                        .also { INSTANCE = it }
+                }
             }
     }
 }

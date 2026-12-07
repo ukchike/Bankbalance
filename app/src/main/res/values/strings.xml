@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BankBalance</string>
+    <string name="widget_total_label">Total balance</string>
+    <string name="widget_total_description">Your combined balance, by currency</string>
+    <string name="widget_accounts_label">Accounts</string>
+    <string name="widget_accounts_description">Every account with its latest balance and when it was reported</string>
+    <string name="widget_strip_label">Balance strip</string>
+    <string name="widget_strip_description">Total plus your two largest accounts in one row</string>
+</resources>

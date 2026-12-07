@@ -22,14 +22,15 @@ class BankAccountRepository(private val dao: BankAccountDao) {
         dao.insertAccount(
             BankAccountEntity(
                 accountId = id,
-                institutionName = institution.trim(),
+                institutionName = com.bankscope.parser.Institutions.canonical(institution),
                 accountIdentifier = identifier.trim(),
                 currencyCode = normalizedCurrency,
                 accountType = accountType?.trim()?.takeIf { it.isNotEmpty() },
                 latestBalanceAmount = amount,
                 latestBalanceType = if (amount == null) "UNKNOWN" else "MANUAL",
                 latestBalanceEventAt = if (amount == null) null else now,
-                lastReceivedAt = if (amount == null) null else now
+                lastReceivedAt = if (amount == null) null else now,
+                latestBalanceSource = if (amount == null) null else "MANUAL"
             )
         )
         if (amount != null) {
@@ -53,4 +54,44 @@ class BankAccountRepository(private val dao: BankAccountDao) {
 
     suspend fun setIncluded(id: String, included: Boolean) = dao.setIncluded(id, included)
     suspend fun setHidden(id: String, hidden: Boolean) = dao.setHidden(id, hidden)
+
+    /**
+     * Manually corrects an account's balance, e.g. when the user notices the last
+     * SMS/notification-reported figure is wrong. Always takes effect immediately, and is
+     * recorded as a MANUAL balance observation alongside the automatically-collected history.
+     */
+    suspend fun adjustBalance(accountId: String, currencyCode: String, newAmount: String) {
+        val now = System.currentTimeMillis()
+        val amount = BigDecimal(newAmount.trim().replace(",", "")).toPlainString()
+        dao.insertObservation(
+            BalanceObservationEntity(
+                observationId = UUID.randomUUID().toString(),
+                accountId = accountId,
+                amount = amount,
+                currencyCode = currencyCode,
+                balanceType = "MANUAL",
+                eventAt = now,
+                receivedAt = now,
+                sourceType = "MANUAL_ADJUSTMENT",
+                parserVersion = null,
+                confidence = 1.0,
+                deduplicationFingerprint = "manual-adjust:$accountId:$now"
+            )
+        )
+        dao.setManualBalance(accountId, amount, now)
+    }
+
+    /** Permanently deletes an account and its balance/transaction history. Not reversible. */
+    suspend fun deleteAccount(id: String) = dao.deleteAccountAndHistory(id)
+
+    suspend fun setNickname(id: String, nickname: String) = dao.setNickname(id, nickname.trim().takeIf { it.isNotEmpty() })
+
+    /** Threshold as typed by the user ("50,000" is fine); blank turns the alert off. */
+    suspend fun setLowBalanceAlert(id: String, threshold: String) {
+        val clean = threshold.trim().replace(",", "")
+        dao.setLowBalanceAlert(id, clean.takeIf { it.isNotEmpty() }?.let { BigDecimal(it).toPlainString() })
+    }
+
+    /** Saves the user's chosen order: the account at index 0 is shown first. */
+    suspend fun saveOrder(orderedIds: List<String>) = orderedIds.forEachIndexed { index, id -> dao.setSortOrder(id, index) }
 }
