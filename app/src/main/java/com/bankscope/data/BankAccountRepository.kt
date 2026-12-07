@@ -83,4 +83,15 @@ class BankAccountRepository(private val dao: BankAccountDao) {
 
     /** Permanently deletes an account and its balance/transaction history. Not reversible. */
     suspend fun deleteAccount(id: String) = dao.deleteAccountAndHistory(id)
+
+    suspend fun setNickname(id: String, nickname: String) = dao.setNickname(id, nickname.trim().takeIf { it.isNotEmpty() })
+
+    /** Threshold as typed by the user ("50,000" is fine); blank turns the alert off. */
+    suspend fun setLowBalanceAlert(id: String, threshold: String) {
+        val clean = threshold.trim().replace(",", "")
+        dao.setLowBalanceAlert(id, clean.takeIf { it.isNotEmpty() }?.let { BigDecimal(it).toPlainString() })
+    }
+
+    /** Saves the user's chosen order: the account at index 0 is shown first. */
+    suspend fun saveOrder(orderedIds: List<String>) = orderedIds.forEachIndexed { index, id -> dao.setSortOrder(id, index) }
 }

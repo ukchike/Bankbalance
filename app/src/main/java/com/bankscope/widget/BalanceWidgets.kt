@@ -57,20 +57,25 @@ private object WColors {
 }
 
 private suspend fun loadSnapshot(context: Context): WidgetSnapshot =
-    runCatching { WidgetSnapshot.from(BankBalanceDatabase.getInstance(context).bankAccountDao().getAllAccountsOnce()) }
+    runCatching {
+        WidgetSnapshot.from(
+            BankBalanceDatabase.getInstance(context).bankAccountDao().getAllAccountsOnce(),
+            masked = com.bankscope.settings.AppSettings(context).hideAmounts
+        )
+    }
         .getOrDefault(WidgetSnapshot(emptyList(), emptyList(), null))
 
 private fun totalText(snapshot: WidgetSnapshot): String =
-    snapshot.primaryTotal?.let { (code, amount) -> WidgetSnapshot.currencySymbol(code) + WidgetSnapshot.money(amount) } ?: "—"
+    snapshot.primaryTotal?.let { (code, amount) -> snapshot.amount(code, amount) } ?: "—"
 
 private fun otherTotalsText(snapshot: WidgetSnapshot): String? =
     snapshot.totals.drop(1).takeIf { it.isNotEmpty() }
-        ?.joinToString("  ·  ") { (code, amount) -> WidgetSnapshot.currencySymbol(code) + WidgetSnapshot.money(amount) }
+        ?.joinToString("  ·  ") { (code, amount) -> snapshot.amount(code, amount) }
 
 private const val MAX_ROWS = 5
 
 private fun wholeTotalText(snapshot: WidgetSnapshot): String =
-    snapshot.primaryTotal?.let { (code, amount) -> WidgetSnapshot.currencySymbol(code) + WidgetSnapshot.moneyWhole(amount) } ?: "—"
+    snapshot.primaryTotal?.let { (code, amount) -> snapshot.amountWhole(code, amount) } ?: "—"
 
 /** Widgets can't auto-shrink text, so pick a size that fits a 2x2 cell for the amount's length. */
 internal fun fittingSize(text: String): TextUnit = when {
@@ -176,7 +181,7 @@ private fun AccountsListContent(snapshot: WidgetSnapshot) {
             // A plain column, not a scrolling list: on Android 8-11 widget lists need a separate
             // adapter service that some launchers never populate (rows stay "Loading...").
             Column(GlanceModifier.fillMaxWidth()) {
-                snapshot.accounts.take(MAX_ROWS).forEach { AccountRow(it) }
+                snapshot.accounts.take(MAX_ROWS).forEach { AccountRow(it, snapshot) }
                 val more = snapshot.accounts.size - MAX_ROWS
                 if (more > 0) {
                     Text(
@@ -191,7 +196,7 @@ private fun AccountsListContent(snapshot: WidgetSnapshot) {
 }
 
 @Composable
-private fun AccountRow(account: WidgetAccount) {
+private fun AccountRow(account: WidgetAccount, snapshot: WidgetSnapshot) {
     Row(
         GlanceModifier.fillMaxWidth().padding(vertical = 5.dp).clickable(actionStartActivity<MainActivity>()),
         verticalAlignment = Alignment.CenterVertically
@@ -199,13 +204,13 @@ private fun AccountRow(account: WidgetAccount) {
         Column(GlanceModifier.defaultWeight()) {
             Text(account.bank, maxLines = 1, style = TextStyle(color = WColors.text, fontSize = 13.sp, fontWeight = FontWeight.Medium))
             val detail = listOfNotNull(
-                account.suffix.takeIf { it.isNotEmpty() }?.let { "••$it" },
+                account.suffix.takeIf { it.isNotEmpty() },
                 account.asAt?.let { WidgetSnapshot.asAtLabel(it) }
             ).joinToString(" · ")
             Text(detail, maxLines = 1, style = TextStyle(color = if (account.manual) WColors.warning else WColors.secondary, fontSize = 11.sp))
         }
         Text(
-            account.balance?.let { WidgetSnapshot.currencySymbol(account.currency) + WidgetSnapshot.money(it) } ?: "—",
+            account.balance?.let { snapshot.amount(account.currency, it) } ?: "—",
             maxLines = 1,
             style = TextStyle(color = WColors.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         )
@@ -247,7 +252,7 @@ private fun BalanceStripContent(snapshot: WidgetSnapshot) {
             Column(GlanceModifier.defaultWeight()) {
                 Text(account.bank, maxLines = 1, style = TextStyle(color = WColors.secondary, fontSize = 11.sp))
                 Text(
-                    WidgetSnapshot.currencySymbol(account.currency) + WidgetSnapshot.moneyWhole(account.balance!!),
+                    snapshot.amountWhole(account.currency, account.balance!!),
                     maxLines = 1,
                     style = TextStyle(color = WColors.text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 )
@@ -275,7 +280,9 @@ class RefreshBalancesAction : ActionCallback {
 }
 
 object BalanceWidgets {
+    /** Called whenever balances may have changed: refreshes widgets and checks low-balance alerts. */
     suspend fun updateAll(context: Context) {
+        runCatching { com.bankscope.alerts.LowBalanceAlerts.check(context) }
         runCatching { TotalBalanceWidget().updateAll(context) }
         runCatching { AccountsListWidget().updateAll(context) }
         runCatching { BalanceStripWidget().updateAll(context) }

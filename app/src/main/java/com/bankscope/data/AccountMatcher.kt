@@ -54,4 +54,17 @@ object AccountMatcher {
             else -> ""
         }
     }
+
+    /**
+     * Masked number for display that keeps the visible leading digits too, so two accounts at the
+     * same bank ending in the same digits are told apart: "301••901" vs "312••901". Falls back to
+     * "••0071" when only trailing digits are known.
+     */
+    fun displayMasked(identifier: String): String {
+        val cleaned = identifier.uppercase().replace(Regex("[\\s.\\-]"), "")
+        if (cleaned.isEmpty()) return ""
+        val lead = if (cleaned.all(Char::isDigit)) "" else cleaned.takeWhile(Char::isDigit)
+        val tail = displaySuffix(cleaned)
+        return if (lead.isNotEmpty()) "${lead.take(3)}••${tail.takeLast(3)}" else "••$tail"
+    }
 }

@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- SMS is the main source but not mandatory: notification capture and manual entry still
          work on devices without telephony (tablets, Chromebooks). -->
     <uses-feature android:name="android.hardware.telephony" android:required="false" />

@@ -172,7 +172,7 @@ fun TransactionHistoryScreen(dao: BankAccountDao, accounts: List<BankAccountEnti
                     Text("Choose the correct account with matching institution and currency.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     accounts.filter { AccountMatcher.sameInstitution(it.institutionName, row.institutionName) && it.currencyCode.equals(row.currencyCode, true) }.forEach { account ->
                         TextButton(onClick = { scope.launch { dao.assignTransaction(row.transactionId, account.accountId) }; assigning = null }) {
-                            Text("${account.institutionName} ••${AccountMatcher.displaySuffix(account.accountIdentifier)} (${account.currencyCode})")
+                            Text("${account.displayName} ${AccountMatcher.displayMasked(account.accountIdentifier)} (${account.currencyCode})")
                         }
                     }
                 }

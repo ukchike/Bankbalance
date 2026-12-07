@@ -38,4 +38,12 @@ class AccountMatcherTest {
         assertEquals("8461", AccountMatcher.displaySuffix("0488758461"))
         assertEquals("", AccountMatcher.displaySuffix(""))
     }
+
+    @Test fun `display keeps leading digits so same-ending accounts differ`() {
+        org.junit.Assert.assertEquals("301••901", AccountMatcher.displayMasked("301**901"))
+        org.junit.Assert.assertEquals("312••901", AccountMatcher.displayMasked("312XXXX901"))
+        org.junit.Assert.assertEquals("••0071", AccountMatcher.displayMasked("2260000071"))
+        org.junit.Assert.assertEquals("••2953", AccountMatcher.displayMasked("XXXXXX2953"))
+        org.junit.Assert.assertEquals("", AccountMatcher.displayMasked(""))
+    }
 }

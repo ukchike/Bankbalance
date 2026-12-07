@@ -72,6 +72,30 @@ class FakeBankAccountDao : BankAccountDao {
         return observations.size.toLong()
     }
 
+    private fun update(accountId: String, change: (BankAccountEntity) -> BankAccountEntity) {
+        val index = accounts.indexOfFirst { it.accountId == accountId }
+        if (index >= 0) accounts[index] = change(accounts[index])
+        accountsFlow.value = accounts.toList()
+    }
+
+    override suspend fun upsertAccount(account: BankAccountEntity) {
+        accounts.removeAll { it.accountId == account.accountId }
+        accounts.add(account)
+        accountsFlow.value = accounts.toList()
+    }
+
+    override suspend fun moveObservations(from: String, to: String) {
+        observations.replaceAll { if (it.accountId == from) it.copy(accountId = to) else it }
+    }
+    override suspend fun moveTransactions(from: String, to: String) {
+        transactions.replaceAll { if (it.accountId == from) it.copy(accountId = to) else it }
+    }
+    override suspend fun setNickname(accountId: String, nickname: String?) = update(accountId) { it.copy(nickname = nickname) }
+    override suspend fun setSortOrder(accountId: String, sortOrder: Int) = update(accountId) { it.copy(sortOrder = sortOrder) }
+    override suspend fun setLowBalanceAlert(accountId: String, threshold: String?) = update(accountId) { it.copy(lowBalanceAlert = threshold) }
+    private val observationsFlow = MutableStateFlow<List<BalanceObservationEntity>>(emptyList())
+    override fun observeAllObservations(): Flow<List<BalanceObservationEntity>> = observationsFlow
+
     override suspend fun setIncluded(accountId: String, included: Boolean) {
         val index = accounts.indexOfFirst { it.accountId == accountId }
         if (index >= 0) accounts[index] = accounts[index].copy(isIncluded = included)

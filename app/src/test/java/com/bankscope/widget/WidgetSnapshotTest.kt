@@ -44,7 +44,7 @@ class WidgetSnapshotTest {
             )
         )
         assertEquals(listOf("Zenith Bank", "Stanbic IBTC", "New"), s.accounts.map { it.bank })
-        assertEquals("071", s.accounts.first().suffix)
+        assertEquals("226••071", s.accounts.first().suffix)
         assertNull(s.accounts.last().balance)
     }
 
@@ -83,5 +83,16 @@ class WidgetSnapshotTest {
         } finally {
             TimeZone.setDefault(tz)
         }
+    }
+
+    @Test fun `masked snapshot never shows amounts`() {
+        val s = WidgetSnapshot.from(listOf(account("1", "Zenith Bank", "071", "131555.00")), masked = true)
+        assertEquals("₦••••••", s.amount("NGN", BigDecimal("131555.00")))
+        assertEquals("₦••••••", s.amountWhole("NGN", BigDecimal("131555.00")))
+    }
+
+    @Test fun `nickname replaces the bank name`() {
+        val s = WidgetSnapshot.from(listOf(account("1", "Zenith Bank", "071", "5.00").copy(nickname = "Salary")))
+        assertEquals("Salary", s.accounts.single().bank)
     }
 }

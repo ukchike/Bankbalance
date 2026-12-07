@@ -9,7 +9,8 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface BankAccountDao {
-    @Query("SELECT * FROM bank_accounts ORDER BY institutionName COLLATE NOCASE, accountIdentifier")
+    /** The user's own order first; until they reorder, largest balance first. */
+    @Query("SELECT * FROM bank_accounts ORDER BY sortOrder, CAST(latestBalanceAmount AS REAL) DESC, institutionName COLLATE NOCASE")
     fun observeAllAccounts(): Flow<List<BankAccountEntity>>
 
     @Query("UPDATE bank_accounts SET accountIdentifier = :identifier WHERE accountId = :accountId")
@@ -44,6 +45,27 @@ interface BankAccountDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertObservation(observation: BalanceObservationEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAccount(account: BankAccountEntity)
+
+    @Query("UPDATE balance_observations SET accountId = :to WHERE accountId = :from")
+    suspend fun moveObservations(from: String, to: String)
+
+    @Query("UPDATE bank_transactions SET accountId = :to WHERE accountId = :from")
+    suspend fun moveTransactions(from: String, to: String)
+
+    @Query("UPDATE bank_accounts SET nickname = :nickname WHERE accountId = :accountId")
+    suspend fun setNickname(accountId: String, nickname: String?)
+
+    @Query("UPDATE bank_accounts SET sortOrder = :sortOrder WHERE accountId = :accountId")
+    suspend fun setSortOrder(accountId: String, sortOrder: Int)
+
+    @Query("UPDATE bank_accounts SET lowBalanceAlert = :threshold WHERE accountId = :accountId")
+    suspend fun setLowBalanceAlert(accountId: String, threshold: String?)
+
+    @Query("SELECT * FROM balance_observations ORDER BY COALESCE(eventAt, receivedAt)")
+    fun observeAllObservations(): kotlinx.coroutines.flow.Flow<List<BalanceObservationEntity>>
 
     @Query("UPDATE bank_accounts SET isIncluded = :included WHERE accountId = :accountId")
     suspend fun setIncluded(accountId: String, included: Boolean)

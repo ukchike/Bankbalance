@@ -65,12 +65,11 @@ class BankNotificationListener : NotificationListenerService() {
                     }
                     is BankParseResult.Rejected -> {
                         diagnostics.recordIgnored(result.reason)
-                        Log.d(TAG, "Ignored alert from $appLabel: ${result.reason}")
                     }
                 }
             } catch (error: Exception) {
                 diagnostics.recordIgnored("Processing error: ${error.javaClass.simpleName}")
-                Log.e(TAG, "Notification processing failed", error)
+                if (com.bankscope.BuildConfig.DEBUG) Log.e(TAG, "Notification processing failed", error)
             }
         }
     }

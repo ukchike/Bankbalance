@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 @Database(
     entities = [BankAccountEntity::class, BalanceObservationEntity::class, TransactionEntity::class, BudgetEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class BankBalanceDatabase : RoomDatabase() {
@@ -69,6 +69,14 @@ abstract class BankBalanceDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE bank_accounts ADD COLUMN nickname TEXT")
+                database.execSQL("ALTER TABLE bank_accounts ADD COLUMN sortOrder INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE bank_accounts ADD COLUMN lowBalanceAlert TEXT")
+            }
+        }
+
         @Volatile private var INSTANCE: BankBalanceDatabase? = null
 
         /**
@@ -96,7 +104,7 @@ abstract class BankBalanceDatabase : RoomDatabase() {
                     val factory = SupportOpenHelperFactory(passphrase)
                     Room.databaseBuilder(appContext, BankBalanceDatabase::class.java, "bankbalance.db")
                         .openHelperFactory(factory)
-                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                         .build()
                         .also { INSTANCE = it }
                 }

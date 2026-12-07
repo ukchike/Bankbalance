@@ -26,12 +26,20 @@ data class WidgetSnapshot(
     /** Visible accounts, largest balance first; accounts without a balance last. */
     val accounts: List<WidgetAccount>,
     /** Most recent balance time across all accounts. */
-    val latestAt: Long?
+    val latestAt: Long?,
+    /** User chose "Hide balances": show a mask instead of any amount. */
+    val masked: Boolean = false
 ) {
     val primaryTotal: Pair<String, BigDecimal>? get() = totals.firstOrNull()
 
+    fun amount(code: String, value: BigDecimal): String =
+        currencySymbol(code) + if (masked) com.bankscope.settings.AppSettings.MASK else money(value)
+
+    fun amountWhole(code: String, value: BigDecimal): String =
+        currencySymbol(code) + if (masked) com.bankscope.settings.AppSettings.MASK else moneyWhole(value)
+
     companion object {
-        fun from(accounts: List<BankAccountEntity>): WidgetSnapshot {
+        fun from(accounts: List<BankAccountEntity>, masked: Boolean = false): WidgetSnapshot {
             val totals = accounts
                 .filter { it.isIncluded && it.latestBalanceAmount != null }
                 .groupBy { it.currencyCode.uppercase() }
@@ -42,8 +50,8 @@ data class WidgetSnapshot(
             val visible = accounts.filter { !it.isHidden }.map {
                 WidgetAccount(
                     accountId = it.accountId,
-                    bank = it.institutionName,
-                    suffix = AccountMatcher.displaySuffix(it.accountIdentifier),
+                    bank = it.displayName,
+                    suffix = AccountMatcher.displayMasked(it.accountIdentifier),
                     currency = it.currencyCode.uppercase(),
                     balance = it.latestBalanceAmount?.let(::BigDecimal),
                     asAt = it.latestBalanceEventAt ?: it.lastReceivedAt,
@@ -55,7 +63,8 @@ data class WidgetSnapshot(
             return WidgetSnapshot(
                 totals = totals,
                 accounts = visible,
-                latestAt = accounts.mapNotNull { it.latestBalanceEventAt ?: it.lastReceivedAt }.maxOrNull()
+                latestAt = accounts.mapNotNull { it.latestBalanceEventAt ?: it.lastReceivedAt }.maxOrNull(),
+                masked = masked
             )
         }
 
