@@ -44,8 +44,20 @@ class SecureKeyProvider(context: Context) {
         return generated.toByteArray(Charsets.UTF_8)
     }
 
+    /**
+     * Password for automatic backups. The background job needs it to encrypt without asking, so it
+     * is kept here, wrapped by the Keystore like the database key. It never leaves the phone; the
+     * backup files themselves can only be opened with it.
+     */
+    var autoBackupPassword: String?
+        get() = prefs.getString(KEY_BACKUP_PASSWORD, null)
+        set(value) {
+            prefs.edit().apply { if (value == null) remove(KEY_BACKUP_PASSWORD) else putString(KEY_BACKUP_PASSWORD, value) }.apply()
+        }
+
     private companion object {
         const val PREFS_NAME = "bankbalance_secure_prefs"
         const val KEY_DB_PASSPHRASE = "db_passphrase"
+        const val KEY_BACKUP_PASSWORD = "auto_backup_password"
     }
 }

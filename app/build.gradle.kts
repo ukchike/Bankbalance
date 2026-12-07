@@ -22,8 +22,8 @@ android {
         applicationId = "com.bankscope"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.5.1"
     }
 
     compileOptions {
@@ -86,6 +86,7 @@ dependencies {
     // biometric 1.1.0 pulls fragment 1.2.x, whose FragmentActivity rejects the large request codes
     // used by the Activity Result API (file pickers, permissions). 1.3+ fixes that.
     implementation("androidx.fragment:fragment-ktx:1.8.6")
+    implementation("androidx.documentfile:documentfile:1.0.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
     debugImplementation("androidx.compose.ui:ui-tooling")

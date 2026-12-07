@@ -23,7 +23,8 @@ data class SettingsState(
     val hideAmounts: Boolean,
     val theme: String,
     val scanning: Boolean,
-    val notificationsGranted: Boolean
+    val notificationsGranted: Boolean,
+    val autoBackup: com.bankscope.backup.AutoBackup.Status
 )
 
 class SettingsActions(
@@ -36,7 +37,10 @@ class SettingsActions(
     val onDiagnostics: () -> Unit,
     val onBackup: () -> Unit,
     val onRestore: () -> Unit,
-    val onExportPlain: () -> Unit
+    val onExportPlain: () -> Unit,
+    val onAutoBackupOn: () -> Unit,
+    val onAutoBackupOff: () -> Unit,
+    val onAutoBackupNow: () -> Unit
 )
 
 private val THEMES = listOf("SYSTEM", "LIGHT", "DARK")
@@ -89,7 +93,23 @@ fun SettingsScreen(state: SettingsState, actions: SettingsActions, modifier: Mod
         item { SectionTitle("Backup") }
         item {
             GroupedCard(Modifier.appleCardShadow()) {
-                ActionRow("Encrypted backup", "Password-protected file with accounts, nicknames, history and corrections. Use it when changing phones.", "Back up", true, actions.onBackup)
+                val auto = state.autoBackup
+                if (auto.enabled) {
+                    val detail = buildString {
+                        append("Every week to “${auto.folderName ?: "your folder"}”. Keeps the last ${com.bankscope.backup.AutoBackup.KEEP}. ")
+                        append(auto.lastAt?.let { "Last: " + com.bankscope.ui.Format.time(it) + "." } ?: "First backup running…")
+                    }
+                    ActionRow("Automatic weekly backup", detail, "Back up now", true, actions.onAutoBackupNow)
+                    auto.lastError?.let { err ->
+                        GroupedRow(verticalPadding = 8.dp) {
+                            Text("Last automatic backup failed: $err", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    ActionRow("Turn off automatic backup", "Existing backup files are kept.", "Turn off", true, actions.onAutoBackupOff)
+                } else {
+                    ActionRow("Automatic weekly backup", "Off. Choose a folder and a password; a new encrypted backup is saved there every week.", "Turn on", true, actions.onAutoBackupOn)
+                }
+                ActionRow("Back up once", "Password-protected file with accounts, nicknames, history and corrections. Use it when changing phones.", "Back up", true, actions.onBackup)
                 ActionRow("Restore from backup", "Adds the backup's accounts and history to this phone.", "Restore", true, actions.onRestore)
                 ActionRow("Export (not encrypted)", "Readable JSON file for spreadsheets or other apps. Anyone with the file can read it.", "Export", true, actions.onExportPlain, showDivider = false)
             }

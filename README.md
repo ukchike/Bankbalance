@@ -11,6 +11,7 @@ See every bank account you have, and its latest balance, in one Android app — 
 - **Private by default.** Optional app lock (fingerprint, face or phone PIN), hidden from the recent-apps screen and screenshots, and an eye button that masks every amount in the app, widgets and alerts.
 - **Per-account detail.** Tap an account for its balance history (with a trend line), a nickname ("Salary"), a low-balance alert and manual correction. Reorder accounts in the Accounts tab.
 - **Encrypted backup.** A password-protected backup file (AES-256-GCM, PBKDF2 key) moves your accounts, nicknames, alerts and corrections to a new phone; restore merges with accounts already re-found from SMS.
+- **Automatic weekly backup.** Choose a folder and a password once; an encrypted backup is written there every week (plus "Back up now"), keeping the newest 4. The password is held in Keystore-protected storage so the background job can encrypt without asking.
 - **You stay in control.** Adjust a balance by hand (a later SMS takes over again), hide accounts, exclude them from totals, export everything, or delete an account and its history.
 - **Home-screen widgets** in three sizes: *Total balance* (2×2), *Accounts* list (4×3) and *Balance strip* (4×1), each with a refresh button.
 - **Transactions & budgets (secondary).** Debits/credits from the same alerts are categorised, with monthly budgets per category.

@@ -164,7 +164,9 @@ private fun AppRoot(
     var openAccountId by rememberSaveable { mutableStateOf<String?>(null) }
     var adjusting by remember { mutableStateOf<BankAccountEntity?>(null) }
     var showDiagnostics by remember { mutableStateOf(false) }
-    var passwordFor by remember { mutableStateOf<String?>(null) } // "backup" | "restore"
+    var passwordFor by remember { mutableStateOf<String?>(null) } // "backup" | "restore" | "auto"
+    var autoStatus by remember { mutableStateOf(com.bankscope.backup.AutoBackup.status(context)) }
+    var autoTick by remember { mutableIntStateOf(0) }
     var pendingPassword by remember { mutableStateOf<CharArray?>(null) }
     val snackbar = remember { SnackbarHostState() }
 
@@ -187,10 +189,31 @@ private fun AppRoot(
         if (uri != null && pw != null) viewModel.restore(uri, pw)
         pendingPassword = null
     }
+    val autoFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        val pw = pendingPassword
+        if (uri != null && pw != null) {
+            com.bankscope.backup.AutoBackup.enable(context, uri, pw)
+            autoTick++
+        }
+        pendingPassword = null
+    }
+    // Re-read the backup status for a while after starting a backup, until the job has finished.
+    LaunchedEffect(autoTick, resumeCount) {
+        repeat(12) {
+            autoStatus = com.bankscope.backup.AutoBackup.status(context)
+            kotlinx.coroutines.delay(5_000)
+        }
+    }
     val exportFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) viewModel.exportPlain(uri)
     }
 
+    /** Some phones (and stripped-down Android builds) have no file picker; never crash on that. */
+    fun safely(launch: () -> Unit) {
+        try { launch() } catch (e: android.content.ActivityNotFoundException) {
+            scope.launch { snackbar.showSnackbar("This phone has no file picker app, so a folder or file can't be chosen.") }
+        }
+    }
     LaunchedEffect(resumeCount) {
         viewModel.refreshPermissions()
         viewModel.scan(full = false)
@@ -307,7 +330,8 @@ private fun AppRoot(
                             hideAmounts = hideAmounts,
                             theme = theme,
                             scanning = sync.scanning,
-                            notificationsGranted = sync.notificationsGranted
+                            notificationsGranted = sync.notificationsGranted,
+                            autoBackup = autoStatus
                         ),
                         SettingsActions(
                             onAppLock = { onAppLockChange(it); appLock = it },
@@ -319,7 +343,10 @@ private fun AppRoot(
                             onDiagnostics = { showDiagnostics = true },
                             onBackup = { passwordFor = "backup" },
                             onRestore = { passwordFor = "restore" },
-                            onExportPlain = { exportFile.launch("bankbalance-export.json") }
+                            onExportPlain = { safely { exportFile.launch("bankbalance-export.json") } },
+                            onAutoBackupOn = { passwordFor = "auto" },
+                            onAutoBackupOff = { com.bankscope.backup.AutoBackup.disable(context); autoTick++ },
+                            onAutoBackupNow = { com.bankscope.backup.AutoBackup.runNow(context); autoTick++ }
                         )
                     )
                 }
@@ -351,16 +378,22 @@ private fun AppRoot(
         }
         passwordFor?.let { mode ->
             BackupPasswordDialog(
-                title = if (mode == "backup") "Encrypted backup" else "Restore backup",
-                explanation = if (mode == "backup")
-                    "Choose a password. You'll need it to restore — it can't be recovered if forgotten."
-                else "Enter the password used when the backup was made.",
-                confirm = mode == "backup",
+                title = when (mode) { "backup" -> "Encrypted backup"; "auto" -> "Automatic weekly backup"; else -> "Restore backup" },
+                explanation = when (mode) {
+                    "backup" -> "Choose a password. You'll need it to restore — it can't be recovered if forgotten."
+                    "auto" -> "Choose a password for the weekly backups, then pick the folder to save them in. Write the password down: without it the backups can't be opened."
+                    else -> "Enter the password used when the backup was made."
+                },
+                confirm = mode != "restore",
                 onDismiss = { passwordFor = null },
                 onSubmit = { pw ->
                     pendingPassword = pw
                     passwordFor = null
-                    if (mode == "backup") backupFile.launch("bankbalance-backup.bbk") else restoreFile.launch(arrayOf("*/*"))
+                    when (mode) {
+                        "backup" -> safely { backupFile.launch("bankbalance-backup.bbk") }
+                        "auto" -> safely { autoFolder.launch(null) }
+                        else -> safely { restoreFile.launch(arrayOf("*/*")) }
+                    }
                 }
             )
         }
