@@ -1,5 +1,10 @@
 package com.bankscope.ui.screens
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import com.bankscope.ui.theme.ControlShape
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -36,7 +41,7 @@ private val pages = listOf(
     Page(
         "Private by design",
         "There is no login, no bank password and no cloud. Everything stays on this phone, encrypted.",
-        listOf("Encrypted database", "Optional app lock (fingerprint or PIN)", "Hidden from recent apps")
+        listOf("Encrypted database", "Optional app lock (fingerprint or PIN)", "Screenshots blocked")
     )
 )
 
@@ -58,7 +63,7 @@ fun OnboardingScreen(appLockAvailable: Boolean, onAllowSms: (enableLock: Boolean
         }
         HorizontalPager(pager, Modifier.weight(1f)) { index ->
             val page = pages[index]
-            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Image(painterResource(R.drawable.ic_logo), contentDescription = null, modifier = Modifier.size(96.dp))
                 Spacer(Modifier.height(28.dp))
                 Text(page.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
@@ -66,7 +71,10 @@ fun OnboardingScreen(appLockAvailable: Boolean, onAllowSms: (enableLock: Boolean
                 Text(page.body, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(20.dp))
                 page.points.forEach {
-                    Text("✓  $it", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 3.dp))
+                    Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        Text(it, style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
                 if (index == pages.lastIndex && appLockAvailable) {
                     Spacer(Modifier.height(16.dp))
@@ -93,16 +101,16 @@ fun OnboardingScreen(appLockAvailable: Boolean, onAllowSms: (enableLock: Boolean
         val last = pager.currentPage == pages.lastIndex
         Button(
             onClick = { if (last) onAllowSms(enableLock) else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth().height(52.dp)
-        ) { Text(if (last) "Allow SMS access & start" else "Continue") }
+            shape = ControlShape,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+        ) { Text(if (last) "Allow SMS access" else "Continue") }
     }
 }
 
 @Composable
 fun LockScreen(onUnlock: () -> Unit, error: String?) {
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(32.dp),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -116,6 +124,6 @@ fun LockScreen(onUnlock: () -> Unit, error: String?) {
             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
         }
         Spacer(Modifier.height(24.dp))
-        Button(onClick = onUnlock, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Unlock") }
+        Button(onClick = onUnlock, shape = ControlShape, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Unlock") }
     }
 }

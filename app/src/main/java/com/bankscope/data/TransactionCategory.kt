@@ -1,8 +1,14 @@
 package com.bankscope.data
 
-enum class TransactionCategory {
-    TRANSFER, AIRTIME_DATA, UTILITIES, FOOD_DINING, TRANSPORT, SHOPPING,
-    SUBSCRIPTIONS, CASH_WITHDRAWAL, BANK_CHARGES, INCOME, OTHER
+/** The enum names are what is stored; [label] is what people see. */
+enum class TransactionCategory(val label: String) {
+    TRANSFER("Transfer"), AIRTIME_DATA("Airtime & data"), UTILITIES("Utilities"), FOOD_DINING("Food & dining"),
+    TRANSPORT("Transport"), SHOPPING("Shopping"), SUBSCRIPTIONS("Subscriptions"), CASH_WITHDRAWAL("Cash withdrawal"),
+    BANK_CHARGES("Bank charges"), INCOME("Income"), OTHER("Other");
+
+    companion object {
+        fun from(stored: String): TransactionCategory = entries.firstOrNull { it.name == stored } ?: OTHER
+    }
 }
 
 object TransactionCategoriser {

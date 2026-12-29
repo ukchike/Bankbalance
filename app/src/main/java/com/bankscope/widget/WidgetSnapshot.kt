@@ -103,6 +103,8 @@ data class WidgetSnapshot(
             return when {
                 sameDay(then, today) -> "Today, $time"
                 sameDay(then, yesterday) -> "Yesterday, $time"
+                // Without the year, last December's balance would look like this December's.
+                then.get(Calendar.YEAR) != today.get(Calendar.YEAR) -> SimpleDateFormat("d MMM yyyy", locale).format(Date(millis))
                 else -> SimpleDateFormat("d MMM", locale).format(Date(millis)) + ", " + time
             }
         }

@@ -7,6 +7,9 @@ import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
@@ -14,7 +17,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -24,7 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.List as ListIcon
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
@@ -33,8 +37,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import com.bankscope.data.BankAccountEntity
@@ -45,6 +47,7 @@ import com.bankscope.settings.AppSettings
 import com.bankscope.ui.MainViewModel
 import com.bankscope.ui.screens.*
 import com.bankscope.ui.theme.BankBalanceTheme
+import com.bankscope.ui.theme.DialogShape
 import com.bankscope.widget.BalanceRefreshWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -141,7 +144,7 @@ class MainActivity : FragmentActivity() {
     }
 }
 
-private enum class AppTab(val label: String) { DASHBOARD("Balances"), ACCOUNTS("Accounts"), TRANSACTIONS("Transactions"), SETTINGS("Settings") }
+private enum class AppTab(val label: String) { DASHBOARD("Balances"), ACCOUNTS("Accounts"), TRANSACTIONS("Activity"), SETTINGS("Settings") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -177,6 +180,7 @@ private fun AppRoot(
     var autoTick by remember { mutableIntStateOf(0) }
     var pendingPassword by remember { mutableStateOf<CharArray?>(null) }
     val snackbar = remember { SnackbarHostState() }
+    var showTip by remember { mutableStateOf(!viewModel.settings.notificationTipDismissed) }
 
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun askNotificationPermission() {
@@ -236,6 +240,12 @@ private fun AppRoot(
         "LIGHT" -> false
         else -> isSystemInDarkTheme()
     }
+    // Status and navigation bar icons follow the theme chosen in the app, not only the phone's.
+    LaunchedEffect(dark) {
+        val clear = android.graphics.Color.TRANSPARENT
+        val style = if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, 0x66000000)
+        (context as? ComponentActivity)?.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+    }
     BankBalanceTheme(useDarkTheme = dark) {
         when {
             locked -> {
@@ -264,20 +274,15 @@ private fun AppRoot(
             topBar = {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Image(painterResource(R.drawable.ic_logo), contentDescription = null, modifier = Modifier.size(30.dp))
-                            Text("BankBalance", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge)
-                        }
-                    },
+                    title = { Text(tab.label, style = MaterialTheme.typography.headlineLarge, maxLines = 1, modifier = Modifier.semantics { heading() }) },
                     actions = {
-                        IconButton(onClick = { viewModel.setHideAmounts(!hideAmounts) }) {
+                        if (tab == AppTab.DASHBOARD || tab == AppTab.TRANSACTIONS) IconButton(onClick = { viewModel.setHideAmounts(!hideAmounts) }) {
                             Icon(
                                 if (hideAmounts) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
                                 contentDescription = if (hideAmounts) "Show balances" else "Hide balances"
                             )
                         }
-                        IconButton(onClick = { showAdd = true }) { Icon(Icons.Filled.Add, contentDescription = "Add account") }
+                        if (tab == AppTab.DASHBOARD || tab == AppTab.ACCOUNTS) IconButton(onClick = { showAdd = true }) { Icon(Icons.Filled.Add, contentDescription = "Add account") }
                     }
                 )
             },
@@ -292,13 +297,13 @@ private fun AppRoot(
                                     when (t) {
                                         AppTab.DASHBOARD -> Icons.Filled.AccountBalanceWallet
                                         AppTab.ACCOUNTS -> Icons.AutoMirrored.Filled.ListIcon
-                                        AppTab.TRANSACTIONS -> Icons.Filled.Sms
+                                        AppTab.TRANSACTIONS -> Icons.AutoMirrored.Filled.ReceiptLong
                                         AppTab.SETTINGS -> Icons.Filled.Settings
                                     },
                                     contentDescription = null // the label below already names the tab
                                 )
                             },
-                            label = { Text(t.label) }
+                            label = { Text(t.label, maxLines = 1) }
                         )
                     }
                 }
@@ -310,22 +315,27 @@ private fun AppRoot(
                 transitionSpec = { fadeIn(tween(200)).togetherWith(fadeOut(tween(120))) },
                 label = "tab"
             ) { current ->
-                when (current) {
+                // On tablets and in landscape, keep lines a readable length instead of stretching.
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { Box(Modifier.widthIn(max = 640.dp)) { when (current) {
                     AppTab.DASHBOARD -> DashboardScreen(
                         accounts = visible,
                         loading = accountsOrNull == null,
                         totals = viewModel.totals(accounts),
                         totalAccounts = accounts.filter { it.isIncluded && it.latestBalanceAmount != null },
-                        history = history,
                         sync = sync,
                         hideAmounts = hideAmounts,
                         onRefresh = { if (sync.smsGranted) viewModel.scan(full = false) else requestSms() },
                         onGrantSms = requestSms,
                         onEnableNotifications = { NotificationAccess.openSettings(context) },
+                        showNotificationTip = showTip && !sync.notificationsGranted,
+                        onDismissNotificationTip = { viewModel.settings.notificationTipDismissed = true; showTip = false },
+                        onAddAccount = { showAdd = true },
                         onOpenAccount = { openAccountId = it.accountId }
                     )
                     AppTab.ACCOUNTS -> AccountsScreen(
                         accounts,
+                        loading = accountsOrNull == null,
+                        onAddAccount = { showAdd = true },
                         onIncludeChange = { id, v -> viewModel.setIncluded(id, v) },
                         onHiddenChange = { id, v -> viewModel.setHidden(id, v) },
                         onMove = { id, d -> viewModel.move(id, d) },
@@ -359,7 +369,7 @@ private fun AppRoot(
                             onAutoBackupNow = { com.bankscope.backup.AutoBackup.runNow(context); autoTick++ }
                         )
                     )
-                }
+                } } }
             }
         }
 
@@ -411,21 +421,33 @@ private fun AppRoot(
             val snapshot = remember { NotificationDiagnostics(context).snapshot() }
             AlertDialog(
                 onDismissRequest = { showDiagnostics = false },
+                shape = DialogShape,
                 title = { Text("Diagnostics") },
                 text = {
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                        Text("SMS access: " + if (sync.smsGranted) "Granted" else "Not granted")
-                        Text("Live SMS: " + if (viewModel.hasReceiveSms()) "On" else "Off")
-                        Text("Notification access: " + if (sync.notificationsGranted) "Granted" else "Not granted")
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         val unknown = remember { viewModel.unknownSenders() }
-                        if (unknown.isNotEmpty()) {
-                            Text("Senders that look like banks but aren't recognised: " + unknown.joinToString(", "), color = MaterialTheme.colorScheme.error)
-                        }
-                        snapshot.forEach { (k, v) -> Text(k.replace("_", " ").replaceFirstChar { it.uppercase() } + ": " + v) }
+                        if (unknown.isNotEmpty()) DiagnosticLine("Senders that look like banks but aren't recognised", unknown.joinToString(", "), alert = true)
+                        DiagnosticLine("SMS access", if (sync.smsGranted) "On" else "Off", alert = !sync.smsGranted)
+                        DiagnosticLine("New SMS as they arrive", if (viewModel.hasReceiveSms()) "On" else "Off", alert = !viewModel.hasReceiveSms())
+                        DiagnosticLine("Banking-app notifications", if (sync.notificationsGranted) "On" else "Off")
+                        snapshot.forEach { (k, v) -> DiagnosticLine(DIAGNOSTIC_LABELS[k] ?: k, v) }
                     }
                 },
                 confirmButton = { TextButton(onClick = { showDiagnostics = false }) { Text("Close") } }
             )
         }
+    }
+}
+
+private val DIAGNOSTIC_LABELS = mapOf(
+    "received" to "Alerts received", "parsed" to "Alerts read", "ignored" to "Messages ignored",
+    "last_source" to "Last sender", "last_result" to "Last result"
+)
+
+@Composable
+private fun DiagnosticLine(label: String, value: String, alert: Boolean = false) {
+    Column {
+        Text(label, style = MaterialTheme.typography.bodySmall)
+        Text(value, style = MaterialTheme.typography.bodyLarge, color = if (alert) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
     }
 }

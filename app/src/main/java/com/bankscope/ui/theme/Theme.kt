@@ -29,7 +29,7 @@ private val AppleLightColors = lightColorScheme(
     onSurface = AppleColors.LightOnBackground,
     surfaceVariant = AppleColors.LightSurfaceVariant,
     onSurfaceVariant = AppleColors.LightOnSurfaceVariant,
-    outline = AppleColors.LightSeparator,
+    outline = AppleColors.LightControl,
     outlineVariant = AppleColors.LightSeparator
 )
 
@@ -56,7 +56,7 @@ private val AppleDarkColors = darkColorScheme(
     onSurface = AppleColors.DarkOnBackground,
     surfaceVariant = AppleColors.DarkSurfaceVariant,
     onSurfaceVariant = AppleColors.DarkOnSurfaceVariant,
-    outline = AppleColors.DarkSeparator,
+    outline = AppleColors.DarkControl,
     outlineVariant = AppleColors.DarkSeparator
 )
 

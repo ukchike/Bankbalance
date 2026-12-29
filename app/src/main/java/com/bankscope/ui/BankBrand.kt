@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -44,6 +45,10 @@ object BankBrand {
     fun color(bank: String): Color =
         Color(colors[bank] ?: fallback[Math.floorMod(bank.hashCode(), fallback.size)])
 
+    /** White on dark brand colours, near-black on light ones (Access orange, OPay green), so initials stay readable. */
+    fun onColor(bank: String): Color =
+        if (1.05f / (color(bank).luminance() + 0.05f) >= 3f) Color.White else Color(0xFF1C1C1E)
+
     fun initials(bank: String): String {
         val words = bank.split(" ").filter { it.isNotBlank() && it.first().isLetter() }
         return when {
@@ -62,7 +67,7 @@ fun BankBadge(bank: String, size: Dp = 44.dp) {
     val color = BankBrand.color(bank)
     Surface(shape = RoundedCornerShape(size * 0.3f), color = color, modifier = Modifier.size(size).clearAndSetSemantics { }) {
         Box(contentAlignment = Alignment.Center) {
-            Text(BankBrand.initials(bank), color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.32f).sp)
+            Text(BankBrand.initials(bank), color = BankBrand.onColor(bank), fontWeight = FontWeight.Bold, fontSize = (size.value * 0.32f).sp)
         }
     }
 }
@@ -103,6 +108,17 @@ object Format {
 
     fun time(millis: Long): String = SimpleDateFormat("d MMM yyyy, h:mm a", Locale.getDefault()).format(Date(millis))
 
+    /** "Today, 8:30 AM"; full dates stay in the account details. */
+    fun shortTime(millis: Long): String = com.bankscope.widget.WidgetSnapshot.asAtLabel(millis)
+
+    /** "Today", "Yesterday" or "Fri, 25 Dec 2026", for headings in the transactions list. */
+    fun day(millis: Long): String {
+        val label = shortTime(millis).substringBefore(",")
+        return if (label == "Today" || label == "Yesterday") label else SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(millis))
+    }
+
+    fun clock(millis: Long): String = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(millis))
+
     fun sourceLabel(source: String?, balanceType: String): String = when (source) {
         "SMS" -> "from SMS"
         "NOTIFICATION" -> "from app notification"
@@ -110,6 +126,3 @@ object Format {
         else -> if (balanceType == "MANUAL") "entered by you" else "reported"
     }
 }
-
-@Composable
-fun secondaryText() = MaterialTheme.colorScheme.onSurfaceVariant

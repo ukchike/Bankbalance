@@ -18,6 +18,13 @@ val AppleTypography = Typography(
         lineHeight = 41.sp,
         letterSpacing = 0.37.sp
     ),
+    displaySmall = TextStyle(
+        fontFamily = roundedFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 34.sp,
+        lineHeight = 41.sp,
+        letterSpacing = 0.sp
+    ),
     headlineLarge = TextStyle(
         fontFamily = roundedFamily,
         fontWeight = FontWeight.Bold,

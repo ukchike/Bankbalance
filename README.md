@@ -14,7 +14,7 @@ See every bank account you have, and its latest balance, in one Android app — 
 - **Automatic weekly backup.** Choose a folder and a password once; an encrypted backup is written there every week (plus "Back up now"), keeping the newest 4. The password is held in Keystore-protected storage so the background job can encrypt without asking.
 - **You stay in control.** Adjust a balance by hand (a later SMS takes over again), hide accounts, exclude them from totals, export everything, or delete an account and its history.
 - **Home-screen widgets** in three sizes: *Total balance* (2×2), *Accounts* list (4×3) and *Balance strip* (4×1), each with a refresh button.
-- **Transactions & budgets (secondary).** Debits/credits from the same alerts are categorised, with monthly budgets per category.
+- **Activity (secondary).** Debits and credits from the same alerts, grouped by day and categorised, with monthly spending and budgets under *Spending*.
 
 Balances are the latest figures your bank *reported*, not live bank-API balances. Totals are kept separate per currency.
 

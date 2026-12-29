@@ -80,9 +80,19 @@ class WidgetSnapshotTest {
             assertEquals("Today, 9:30 AM", WidgetSnapshot.asAtLabel(now - (3 * 60 + 30) * 60_000L, now, Locale.US))
             assertEquals("Yesterday, 1:00 PM", WidgetSnapshot.asAtLabel(now - 24 * 3_600_000L, now, Locale.US))
             assertEquals("28 Nov, 1:00 PM", WidgetSnapshot.asAtLabel(now - 4 * 24 * 3_600_000L, now, Locale.US))
+            // A balance from another year must say so.
+            assertEquals("2 Dec 2025", WidgetSnapshot.asAtLabel(now - 365 * 24 * 3_600_000L, now, Locale.US))
         } finally {
             TimeZone.setDefault(tz)
         }
+    }
+
+    @Test fun `accounts widget only draws rows that fit`() {
+        assertEquals(4, rowsThatFit(250f, 4))
+        assertEquals(3, rowsThatFit(250f, 7)) // plus "+4 more"
+        assertEquals(7, rowsThatFit(400f, 7))
+        assertEquals(1, rowsThatFit(90f, 7))
+        assertTrue(rowsThatFit(250f, 7, fontScale = 1.5f) < 3)
     }
 
     @Test fun `masked snapshot never shows amounts`() {

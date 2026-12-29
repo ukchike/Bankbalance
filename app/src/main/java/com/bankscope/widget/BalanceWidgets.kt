@@ -37,8 +37,12 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
+import androidx.glance.LocalContext
+import androidx.glance.LocalSize
+import androidx.glance.appwidget.SizeMode
 import com.bankscope.MainActivity
 import com.bankscope.R
+import com.bankscope.ui.components.plural
 import com.bankscope.data.BankBalanceDatabase
 import com.bankscope.notifications.SmsInboxImporter
 import kotlinx.coroutines.CoroutineScope
@@ -50,10 +54,10 @@ import kotlinx.coroutines.launch
 private object WColors {
     val text = DayNight(day = Color(0xFF1C1C1E), night = Color(0xFFF2F2F7))
     val secondary = DayNight(day = Color(0xFF6C6C70), night = Color(0xFF9B9BA1))
-    val accent = DayNight(day = Color(0xFF0A84FF), night = Color(0xFF0A84FF))
-    val warning = DayNight(day = Color(0xFFFF9F0A), night = Color(0xFFFF9F0A))
+    val accent = DayNight(day = Color(0xFF0062CC), night = Color(0xFF0A84FF))
+    val warning = DayNight(day = Color(0xFFA84300), night = Color(0xFFFF9F0A))
     val onBrand = DayNight(day = Color.White, night = Color.White)
-    val onBrandSoft = DayNight(day = Color(0xCCFFFFFF), night = Color(0xCCFFFFFF))
+    val onBrandSoft = DayNight(day = Color(0xE6FFFFFF), night = Color(0xE6FFFFFF))
 }
 
 private suspend fun loadSnapshot(context: Context): WidgetSnapshot =
@@ -72,7 +76,16 @@ private fun otherTotalsText(snapshot: WidgetSnapshot): String? =
     snapshot.totals.drop(1).takeIf { it.isNotEmpty() }
         ?.joinToString("  ·  ") { (code, amount) -> snapshot.amount(code, amount) }
 
-private const val MAX_ROWS = 5
+/**
+ * How many account rows fit in a widget this tall. When some don't, one line is kept for "+2 more",
+ * so an account is never cut off without saying so.
+ */
+internal fun rowsThatFit(heightDp: Float, accounts: Int, fontScale: Float = 1f): Int {
+    val room = heightDp - 16f - 48f * maxOf(1f, fontScale)
+    val row = 10f + 33f * fontScale
+    if (accounts * row <= room) return accounts
+    return ((room - 20f * fontScale) / row).toInt().coerceIn(1, accounts)
+}
 
 private fun wholeTotalText(snapshot: WidgetSnapshot): String =
     snapshot.primaryTotal?.let { (code, amount) -> snapshot.amountWhole(code, amount) } ?: "—"
@@ -91,7 +104,7 @@ private fun RefreshButton(tint: ColorProvider) {
         provider = ImageProvider(R.drawable.ic_widget_refresh),
         contentDescription = "Refresh balances",
         colorFilter = ColorFilter.tint(tint),
-        modifier = GlanceModifier.size(28.dp).padding(4.dp).clickable(actionRunCallback<RefreshBalancesAction>())
+        modifier = GlanceModifier.size(40.dp).padding(10.dp).clickable(actionRunCallback<RefreshBalancesAction>())
     )
 }
 
@@ -111,7 +124,7 @@ private fun TotalBalanceContent(snapshot: WidgetSnapshot) {
     Column(
         modifier = GlanceModifier.fillMaxSize()
             .background(ImageProvider(R.drawable.widget_bg_brand))
-            .padding(14.dp)
+            .padding(start = 14.dp, top = 6.dp, end = 6.dp, bottom = 14.dp)
             .clickable(actionStartActivity<MainActivity>())
     ) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -129,7 +142,7 @@ private fun TotalBalanceContent(snapshot: WidgetSnapshot) {
         Spacer(GlanceModifier.height(6.dp))
         Text(
             when {
-                snapshot.latestAt != null -> "${snapshot.accounts.size} account(s) · ${WidgetSnapshot.asAtLabel(snapshot.latestAt)}"
+                snapshot.latestAt != null -> "${plural(snapshot.accounts.size, "account")} · ${WidgetSnapshot.asAtLabel(snapshot.latestAt)}"
                 else -> "Open BankBalance to scan your bank SMS"
             },
             maxLines = 2,
@@ -147,6 +160,9 @@ class TotalBalanceWidgetReceiver : GlanceAppWidgetReceiver() {
 // ---------------------------------------------------------------------------------------------
 
 class AccountsListWidget : GlanceAppWidget() {
+    /** Draw for the real size on the home screen, so the number of rows is right. */
+    override val sizeMode = SizeMode.Exact
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val snapshot = loadSnapshot(context)
         provideContent { AccountsListContent(snapshot) }
@@ -158,7 +174,7 @@ private fun AccountsListContent(snapshot: WidgetSnapshot) {
     Column(
         modifier = GlanceModifier.fillMaxSize()
             .background(ImageProvider(R.drawable.widget_bg_surface))
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .padding(start = 14.dp, top = 8.dp, end = 14.dp, bottom = 8.dp)
     ) {
         Row(
             GlanceModifier.fillMaxWidth().clickable(actionStartActivity<MainActivity>()),
@@ -181,8 +197,9 @@ private fun AccountsListContent(snapshot: WidgetSnapshot) {
             // A plain column, not a scrolling list: on Android 8-11 widget lists need a separate
             // adapter service that some launchers never populate (rows stay "Loading...").
             Column(GlanceModifier.fillMaxWidth()) {
-                snapshot.accounts.take(MAX_ROWS).forEach { AccountRow(it, snapshot) }
-                val more = snapshot.accounts.size - MAX_ROWS
+                val rows = rowsThatFit(LocalSize.current.height.value, snapshot.accounts.size, LocalContext.current.resources.configuration.fontScale)
+                snapshot.accounts.take(rows).forEach { AccountRow(it, snapshot) }
+                val more = snapshot.accounts.size - rows
                 if (more > 0) {
                     Text(
                         "+$more more · open BankBalance",

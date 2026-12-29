@@ -54,6 +54,8 @@ class WidgetGalleryActivity : Activity() {
                 setPadding(dp(4), dp(10), 0, dp(6))
             })
             val view = host.createView(this, id, manager.getAppWidgetInfo(id))
+            // Launchers report the size like this; the Accounts widget uses it to choose its rows.
+            size.let { (w, h) -> (w / density()).toInt() to (h / density()).toInt() }.let { (w, h) -> view.updateAppWidgetSize(null, w, h, w, h) }
             column.addView(view, LinearLayout.LayoutParams(size.first, size.second))
         }
         setContentView(column)
@@ -66,5 +68,6 @@ class WidgetGalleryActivity : Activity() {
         super.onDestroy()
     }
 
+    private fun density() = resources.displayMetrics.density
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 }

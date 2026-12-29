@@ -20,10 +20,12 @@ object AppleColors {
 
     val LightBackground = Color(0xFFF2F2F7) // systemGroupedBackground
     val LightSurface = Color(0xFFFFFFFF)
-    val LightSurfaceVariant = Color(0xFFEFEFF4)
+    val LightSurfaceVariant = Color(0xFFE3E3E9)
     val LightOnBackground = Color(0xFF1C1C1E)
-    val LightOnSurfaceVariant = Color(0xFF6C6C70)
+    val LightOnSurfaceVariant = Color(0xFF606066)
     val LightSeparator = Color(0xFFD9D9DE)
+    /** Edges of controls (switches, text fields): at least 3:1 on white, as WCAG asks for controls. */
+    val LightControl = Color(0xFF85858B)
 
     val DarkBackground = Color(0xFF000000)
     val DarkSurface = Color(0xFF1C1C1E)
@@ -31,4 +33,5 @@ object AppleColors {
     val DarkOnBackground = Color(0xFFF2F2F7)
     val DarkOnSurfaceVariant = Color(0xFF9B9BA1)
     val DarkSeparator = Color(0xFF38383A)
+    val DarkControl = Color(0xFF77777D)
 }

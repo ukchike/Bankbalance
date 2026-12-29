@@ -73,5 +73,8 @@ object Institutions {
     }
 
     /** Canonical form of a bank name typed by the user, so "stanbic" and "Stanbic IBTC" compare equal. */
+    /** Every bank name the app recognises, for suggestions when adding an account by hand. */
+    val names: List<String> get() = banks.map { it.name }.sorted()
+
     fun canonical(name: String): String = resolve(name) ?: name.trim()
 }

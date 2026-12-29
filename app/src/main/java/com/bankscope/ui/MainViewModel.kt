@@ -68,6 +68,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _message = MutableStateFlow<String?>(null)
     /** One-off result text (backup done, wrong password…), shown as a snackbar. */
     val message: StateFlow<String?> = _message.asStateFlow()
+    fun showMessage(text: String) { _message.value = text }
     fun messageShown() { _message.value = null }
 
     init {
@@ -187,7 +188,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         password.fill(' ')
         _message.value = result.fold(
-            onSuccess = { "Restored $it account(s)." },
+            onSuccess = { "Restored ${com.bankscope.ui.components.plural(it, "account")}." },
             onFailure = { it.message ?: "Restore failed." }
         )
     }

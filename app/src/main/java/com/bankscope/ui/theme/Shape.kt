@@ -12,3 +12,8 @@ val AppleShapes = Shapes(
     large = RoundedCornerShape(20.dp),
     extraLarge = RoundedCornerShape(28.dp)
 )
+
+/** The only three corner sizes used in the app. */
+val CardShape = RoundedCornerShape(18.dp)
+val ControlShape = RoundedCornerShape(12.dp)
+val DialogShape = RoundedCornerShape(20.dp)

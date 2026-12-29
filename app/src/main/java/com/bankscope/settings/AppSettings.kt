@@ -25,6 +25,11 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("onboarding_done", false)
         set(value) { prefs.edit().putBoolean("onboarding_done", value).apply() }
 
+    /** The optional banking-app prompt on the home screen was dismissed; it stays available in Settings. */
+    var notificationTipDismissed: Boolean
+        get() = prefs.getBoolean("notification_tip_dismissed", false)
+        set(value) { prefs.edit().putBoolean("notification_tip_dismissed", value).apply() }
+
     companion object {
         const val MASK = "••••••"
         /** Re-lock after the app has been in the background this long. */
