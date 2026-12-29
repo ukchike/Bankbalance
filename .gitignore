@@ -10,3 +10,6 @@ captures/
 .cxx/
 *.jks
 *.keystore
+release-keystore/
+*.p12
+*.bbk
