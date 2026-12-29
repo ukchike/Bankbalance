@@ -51,7 +51,7 @@ class NigerianBankMessageParser(
             """(?:To|Frm|From|(?:(?:CR|DR)\s*)?Am(?:oun)?t|Desc|Narration|Narr|Remarks?|Details?|Ref|When|Date|DT|Time|(?:Avail(?:able)?|Avl|Ledger|Book|Curr(?:ent)?|Clr|Cleared)\.?\s*Bal(?:ance)?|Bal(?:ance)?|Total|Acct|Acc|A/C)"""
 
         /**
-         * Some alerts run fields together with no space ("xxxx674Amt: N3,000.00Desc: ...When: ...
+         * Some alerts run fields together with no space ("xxxx318Amt: N2,500.00Desc: ...When: ...
          * 10:28pmBal: ..."). Put each capitalised label back on its own line.
          */
         private val gluedLabel = Regex(
@@ -190,8 +190,8 @@ class NigerianBankMessageParser(
     }
 
     /**
-     * Alerts such as Source MFB's name the user's own account only as "Frm: xxxx674" (money sent) or
-     * "To: xxxx674" (money received). The other side is the payee, so it is never used.
+     * Alerts such as Source MFB's name the user's own account only as "Frm: xxxx318" (money sent) or
+     * "To: xxxx318" (money received). The other side is the payee, so it is never used.
      */
     private fun ownAccountFromTransfer(body: String, direction: String?): String? {
         val own = when (direction) { "DEBIT" -> fromField; "CREDIT" -> toField; else -> return null }
