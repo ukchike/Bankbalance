@@ -39,6 +39,13 @@ class FakeBankAccountDao : BankAccountDao {
         return transactions.size.toLong()
     }
 
+    val deleted = mutableListOf<DeletedAccountEntity>()
+    override suspend fun findTransaction(fingerprint: String) = transactions.firstOrNull { it.deduplicationFingerprint == fingerprint }
+    override suspend fun countObservations(accountId: String, amount: String, from: Long, to: Long) =
+        observations.count { it.accountId == accountId && it.amount == amount && it.receivedAt in from..to }
+    override suspend fun rememberDeleted(deleted: DeletedAccountEntity) { this.deleted.add(deleted) }
+    override suspend fun getDeletedAccounts(): List<DeletedAccountEntity> = deleted.toList()
+
     override fun observeTransactions(): Flow<List<TransactionEntity>> = transactionsFlow
 
     override fun observeTransactionsNeedingReview(): Flow<List<TransactionEntity>> = transactionsFlow

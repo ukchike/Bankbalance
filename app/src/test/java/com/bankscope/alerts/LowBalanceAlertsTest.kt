@@ -7,7 +7,7 @@ import org.junit.Test
 
 class LowBalanceAlertsTest {
     private fun account(balance: String?, alert: String?, at: Long? = 100L) = BankAccountEntity(
-        accountId = "a", institutionName = "Zenith Bank", accountIdentifier = "071", currencyCode = "NGN",
+        accountId = "a", institutionName = "Zenith Bank", accountIdentifier = "043", currencyCode = "NGN",
         accountType = null, latestBalanceAmount = balance, latestBalanceEventAt = at, lowBalanceAlert = alert
     )
 

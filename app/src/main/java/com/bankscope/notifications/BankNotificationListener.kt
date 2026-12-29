@@ -1,6 +1,9 @@
 package com.bankscope.notifications
 
+import android.Manifest
 import android.app.Notification
+import android.content.pm.PackageManager
+import android.provider.Telephony
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -24,6 +27,10 @@ class BankNotificationListener : NotificationListenerService() {
         if (!store.isEnabled()) return
 
         val packageName = sbn.packageName ?: return
+        if (packageName == this.packageName) return // our own low-balance alerts
+        val isSmsApp = packageName in SMS_APPS || packageName == Telephony.Sms.getDefaultSmsPackage(this)
+        // The SMS itself is read directly; its notification can be cut short ("Bal:2,33…") or bundle several alerts.
+        if (isSmsApp && canReadSms()) return
         val extras = sbn.notification.extras
         val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val bigText = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
@@ -41,9 +48,9 @@ class BankNotificationListener : NotificationListenerService() {
 
         val diagnostics = NotificationDiagnostics(this)
         diagnostics.recordReceived(appLabel)
-        val sourceName = NotificationSources.resolve(packageName, title, appLabel, body)
+        val sourceName = NotificationSources.resolve(packageName, title, appLabel)
         if (sourceName == null) {
-            diagnostics.recordIgnored("Could not identify bank or wallet from app label or notification text")
+            diagnostics.recordIgnored("Not from a known bank or wallet app")
             return
         }
         if (!store.isSourceEnabled(packageName)) {
@@ -57,7 +64,7 @@ class BankNotificationListener : NotificationListenerService() {
                 when (val result = parser.parse(sourceName, body, receivedAt)) {
                     is BankParseResult.Success -> {
                         val parsed = result.message
-                        val source = if (packageName in SMS_APPS) MessageSource.SMS else MessageSource.NOTIFICATION
+                        val source = if (isSmsApp) MessageSource.SMS else MessageSource.NOTIFICATION
                         val dao = BankBalanceDatabase.getInstance(applicationContext).bankAccountDao()
                         val outcome = MessageIngestor(dao).ingest(parsed, source, receivedAt)
                         diagnostics.recordParsed(parsed.institution, outcome.balanceUpdated || outcome.transactionRecorded)
@@ -73,6 +80,9 @@ class BankNotificationListener : NotificationListenerService() {
             }
         }
     }
+
+    private fun canReadSms(): Boolean =
+        checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
 
     override fun onDestroy() {
         serviceScope.cancel()

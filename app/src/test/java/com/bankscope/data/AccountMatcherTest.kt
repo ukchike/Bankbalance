@@ -7,8 +7,8 @@ import org.junit.Test
 
 class AccountMatcherTest {
     @Test fun `masked number matches last digits typed by the user`() {
-        assertTrue(AccountMatcher.identifiersMatch("071", "226****071"))
-        assertTrue(AccountMatcher.identifiersMatch("2953", "XXXXXX2953"))
+        assertTrue(AccountMatcher.identifiersMatch("043", "219****043"))
+        assertTrue(AccountMatcher.identifiersMatch("4821", "XXXXXX4821"))
     }
 
     @Test fun `masked number matches the full NUBAN`() {
@@ -34,7 +34,7 @@ class AccountMatcherTest {
     }
 
     @Test fun `display suffix shows visible trailing digits`() {
-        assertEquals("071", AccountMatcher.displaySuffix("226****071"))
+        assertEquals("043", AccountMatcher.displaySuffix("219****043"))
         assertEquals("8461", AccountMatcher.displaySuffix("0488758461"))
         assertEquals("", AccountMatcher.displaySuffix(""))
     }
@@ -43,7 +43,7 @@ class AccountMatcherTest {
         org.junit.Assert.assertEquals("301••901", AccountMatcher.displayMasked("301**901"))
         org.junit.Assert.assertEquals("312••901", AccountMatcher.displayMasked("312XXXX901"))
         org.junit.Assert.assertEquals("••0071", AccountMatcher.displayMasked("2260000071"))
-        org.junit.Assert.assertEquals("••2953", AccountMatcher.displayMasked("XXXXXX2953"))
+        org.junit.Assert.assertEquals("••4821", AccountMatcher.displayMasked("XXXXXX4821"))
         org.junit.Assert.assertEquals("", AccountMatcher.displayMasked(""))
     }
 }

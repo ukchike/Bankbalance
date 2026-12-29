@@ -16,4 +16,10 @@ class TransactionCategoriserTest {
     @Test fun creditsDefaultToIncome() {
         assertEquals(TransactionCategory.INCOME, TransactionCategoriser.suggest("Salary", "CREDIT"))
     }
+
+    @Test fun matchesWholeWordsOnly() {
+        assertEquals(TransactionCategory.OTHER, TransactionCategoriser.suggest("Hospital treatment deposit discount", "DEBIT"))
+        assertEquals(TransactionCategory.SHOPPING, TransactionCategoriser.suggest("MC Loc POS Prch-0024", "DEBIT"))
+        assertEquals(TransactionCategory.CASH_WITHDRAWAL, TransactionCategoriser.suggest("ATM WDL IKEJA", "DEBIT"))
+    }
 }

@@ -35,7 +35,7 @@ object BankBrand {
         "GTBank" to 0xFFDD4F05, "Heritage Bank" to 0xFF6DA544, "Jaiz Bank" to 0xFF006838,
         "Keystone Bank" to 0xFF004A98, "Kuda" to 0xFF40196D, "Moniepoint" to 0xFF0357EE,
         "OPay" to 0xFF1DB386, "PalmPay" to 0xFF6E30F0, "Polaris Bank" to 0xFF6B2C91,
-        "Providus Bank" to 0xFFD4911E, "Stanbic IBTC" to 0xFF0033A1, "Standard Chartered" to 0xFF0473EA,
+        "Providus Bank" to 0xFFD4911E, "Source MFB" to 0xFF0B6E4F, "Stanbic IBTC" to 0xFF0033A1, "Standard Chartered" to 0xFF0473EA,
         "Sterling Bank" to 0xFFDB353A, "UBA" to 0xFFD42E12, "Union Bank" to 0xFF0093C9,
         "Unity Bank" to 0xFF5E9A00, "Wema Bank" to 0xFF8B1F6A, "Zenith Bank" to 0xFFE30613
     )

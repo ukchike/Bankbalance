@@ -13,7 +13,15 @@ class BankAccountRepository(private val dao: BankAccountDao) {
         currency: String,
         accountType: String?,
         openingBalance: String?
-    ) {
+    ): Boolean {
+        // A second entry for the same account would make every later alert ambiguous, so neither
+        // copy would update any more.
+        val duplicate = dao.getAllAccountsOnce().any {
+            AccountMatcher.sameInstitution(it.institutionName, institution) &&
+                it.currencyCode.equals(currency.trim(), ignoreCase = true) &&
+                AccountMatcher.identifiersMatch(it.accountIdentifier, identifier)
+        }
+        if (duplicate) return false
         val now = System.currentTimeMillis()
         val normalizedCurrency = currency.trim().uppercase()
         val amount = openingBalance?.trim()?.takeIf { it.isNotEmpty() }
@@ -50,6 +58,7 @@ class BankAccountRepository(private val dao: BankAccountDao) {
                 )
             )
         }
+        return true
     }
 
     suspend fun setIncluded(id: String, included: Boolean) = dao.setIncluded(id, included)

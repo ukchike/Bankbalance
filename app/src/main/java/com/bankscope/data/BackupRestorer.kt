@@ -14,18 +14,22 @@ class BackupRestorer(private val dao: BankAccountDao) {
         val existing = dao.getAllAccountsOnce()
         backup.accounts.forEach { restored ->
             val twin = existing.firstOrNull { it.accountId != restored.accountId && isSameAccount(it, restored) }
+            val sameId = existing.firstOrNull { it.accountId == restored.accountId }
             var merged = restored
             if (twin != null) {
                 dao.moveObservations(twin.accountId, restored.accountId)
                 dao.moveTransactions(twin.accountId, restored.accountId)
                 dao.deleteAccountRow(twin.accountId)
-                if ((twin.latestBalanceEventAt ?: 0L) > (restored.latestBalanceEventAt ?: 0L)) {
-                    merged = restored.copy(
-                        latestBalanceAmount = twin.latestBalanceAmount,
-                        latestBalanceType = twin.latestBalanceType,
-                        latestBalanceEventAt = twin.latestBalanceEventAt,
-                        lastReceivedAt = twin.lastReceivedAt,
-                        latestBalanceSource = twin.latestBalanceSource
+            }
+            // Never let an old backup roll a newer balance back, including on the same phone.
+            listOfNotNull(sameId, twin).forEach { current ->
+                if ((current.latestBalanceEventAt ?: 0L) > (merged.latestBalanceEventAt ?: 0L)) {
+                    merged = merged.copy(
+                        latestBalanceAmount = current.latestBalanceAmount,
+                        latestBalanceType = current.latestBalanceType,
+                        latestBalanceEventAt = current.latestBalanceEventAt,
+                        lastReceivedAt = current.lastReceivedAt,
+                        latestBalanceSource = current.latestBalanceSource
                     )
                 }
             }

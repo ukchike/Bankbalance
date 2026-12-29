@@ -28,4 +28,13 @@ class TransactionCsvExporterTest {
         assertTrue(csv.startsWith("\"Institution\","))
         assertTrue(csv.contains("\"Transfer, rent\""))
     }
+
+    @Test fun narrationCannotRunAsASpreadsheetFormula() {
+        val row = TransactionEntity(
+            transactionId = "t", accountId = null, institutionName = "UBA", accountHint = null, direction = "CREDIT", amount = "1.00",
+            currencyCode = "NGN", description = "=HYPERLINK(\"http://x\")", eventAt = null, receivedAt = 0L, sourceType = "SMS",
+            confidence = 1.0, deduplicationFingerprint = "f", reviewStatus = "MATCHED"
+        )
+        assertTrue(TransactionCsvExporter.toCsv(listOf(row)).contains("\"'=HYPERLINK"))
+    }
 }

@@ -11,6 +11,13 @@ object AppleColors {
     val SystemIndigo = Color(0xFF5E5CE6)
     val SystemTeal = Color(0xFF40C8E0)
 
+    // Darker variants (Apple's "accessible" system colours) for text on light backgrounds; the
+    // standard ones above are only about 2:1 to 3.7:1 on white, below the 4.5:1 WCAG minimum.
+    val AccessibleBlue = Color(0xFF0062CC)
+    val AccessibleGreen = Color(0xFF19722F)
+    val AccessibleRed = Color(0xFFC4000F)
+    val AccessibleOrange = Color(0xFFA84300)
+
     val LightBackground = Color(0xFFF2F2F7) // systemGroupedBackground
     val LightSurface = Color(0xFFFFFFFF)
     val LightSurfaceVariant = Color(0xFFEFEFF4)

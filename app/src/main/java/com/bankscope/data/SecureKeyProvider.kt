@@ -40,7 +40,9 @@ class SecureKeyProvider(context: Context) {
 
         val randomBytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val generated = Base64.encodeToString(randomBytes, Base64.NO_WRAP)
-        prefs.edit().putString(KEY_DB_PASSPHRASE, generated).apply()
+        // Written synchronously: a database created with a key that never reached disk (process
+        // killed straight after first launch) could not be opened again.
+        check(prefs.edit().putString(KEY_DB_PASSPHRASE, generated).commit()) { "Couldn't save the database key" }
         return generated.toByteArray(Charsets.UTF_8)
     }
 

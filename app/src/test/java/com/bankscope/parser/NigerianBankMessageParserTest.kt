@@ -77,10 +77,10 @@ class NigerianBankMessageParserTest {
     }
 
     @Test fun recognisesStanbicWhichWasPreviouslyRejected() {
-        val result = success("StanbicIBTC", "Acct:XXXXXX2953 Amt:NGN5,000.00 DR Desc:POS PURCHASE Avail Bal:NGN1,929.91 Date:15-11-2026 06:54")
+        val result = success("StanbicIBTC", "Acct:XXXXXX4821 Amt:NGN5,000.00 DR Desc:POS PURCHASE Avail Bal:NGN750.40 Date:15-11-2026 06:54")
         assertEquals("Stanbic IBTC", result.institution)
-        assertEquals("XXXXXX2953", result.accountHint)
-        assertEquals("1929.91", result.reportedBalance)
+        assertEquals("XXXXXX4821", result.accountHint)
+        assertEquals("750.40", result.reportedBalance)
         assertEquals("AVAILABLE", result.balanceType)
         assertEquals("DEBIT", result.transactionDirection)
         assertNotNull(result.eventAtEpochMillis)
@@ -126,9 +126,47 @@ class NigerianBankMessageParserTest {
     }
 
     @Test fun doesNotTreatBankNameAsAnAccountIdentifier() {
-        val result = success("ZenithBank", "Acct:226****071 DT:15-11-2026 04:53:28 CR Amt:9,000.00 Bal:15,135.75")
-        assertEquals("226****071", result.accountHint)
+        val result = success("ZenithBank", "Acct:219****043 DT:15-11-2026 04:53:28 CR Amt:9,000.00 Bal:15,135.75")
+        assertEquals("219****043", result.accountHint)
         assertEquals("15135.75", result.reportedBalance)
         assertEquals("NGN", result.currencyCode)
+    }
+
+    @Test fun narrationDoesNotDecideDebitOrCredit() {
+        val result = success("Fidelity", "Acct:12****89 CR Amt:NGN1,000.00 Desc: DR OBI debit refund, Bal:NGN5,000.00")
+        assertEquals("CREDIT", result.transactionDirection)
+        assertEquals("DR OBI debit refund", result.descriptionHint)
+        assertEquals("CREDIT", success("UBA", "Credit Alert NGN50.00 from DR OBI A/C 20XXXX5678 Bal: N500.00").transactionDirection)
+    }
+
+    @Test fun overdrawnBalanceIsNegative() {
+        assertEquals("-1119.69", success("FirstBank", "Debit: 312XXXX901 Amt: NGN20,000.00 Bal: NGN1,119.69DR").reportedBalance)
+        // Here DR starts the next field.
+        assertEquals("1119.69", success("FirstBank", "Acct:312XXXX901 Bal: NGN1,119.69 DR Amt: NGN20.00").reportedBalance)
+    }
+
+    @Test fun readsAmountsBelowOneNaira() {
+        val result = success("ECOBANK", "Credit:NGN.84 A/C:345******372 INTEREST Bal:NGN.95")
+        assertEquals("0.84", result.transactionAmount)
+        assertEquals("0.95", result.reportedBalance)
+    }
+
+    @Test fun failedTransactionIsNotRecordedButItsBalanceIs() {
+        val result = success("GTBank", "Your debit of NGN5,000.00 on Acct: 0488758461 was declined. Avail Bal: NGN61.73")
+        assertNull(result.transactionDirection)
+        assertEquals("61.73", result.reportedBalance)
+    }
+
+    @Test fun oneTimeCodeWithAnAmountIsNotATransaction() {
+        assertTrue(parser.parse("GTBank", "Use OTP 482910 to approve debit of NGN5,000.00 on Acct 0488758461", receivedAt) is BankParseResult.Rejected)
+    }
+
+    @Test fun readsTwelveHourTimesHoweverTheyAreWritten() {
+        fun at(text: String) = success("GTBank", "Acct: 0488758461 Amt: NGN5.00 DR Bal: NGN61.73 Date: $text").eventAtEpochMillis
+        val expected = java.time.LocalDateTime.parse("2026-11-17T21:05:00").atZone(ZoneId.of("Africa/Lagos")).toInstant().toEpochMilli()
+        for (text in listOf("17/11/2026 9:05 PM", "17/11/26 09:05pm", "17-Nov-2026 21:05", "17-NOV-26 @ 21:05:00", "2026-11-17 21:05", "2026-11-17T21:05:00", "17 November 2026 at 9:05 p.m.", "17/11/2026 Time: 21:05")) {
+            assertEquals(text, expected, at(text))
+        }
+        assertNull(at("31/02/2026 10:00"))
     }
 }

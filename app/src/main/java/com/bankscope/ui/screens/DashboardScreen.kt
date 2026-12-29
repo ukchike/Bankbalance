@@ -40,6 +40,8 @@ fun DashboardScreen(
     accounts: List<BankAccountEntity>,
     loading: Boolean,
     totals: List<Pair<String, BigDecimal>>,
+    /** Accounts behind the totals; may include ones hidden from the list. */
+    totalAccounts: List<BankAccountEntity>,
     history: Map<String, List<BalanceObservationEntity>>,
     sync: SyncStatus,
     hideAmounts: Boolean,
@@ -56,7 +58,7 @@ fun DashboardScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item { LargeTitleHeader("Balances", lastScanLine(sync)) }
-            item { TotalsHero(totals, accounts.count { it.latestBalanceAmount != null }, hideAmounts, sync.smsGranted, loading) }
+            item { TotalsHero(totals, totalAccounts.size, totalAccounts.count { it.isHidden }, hideAmounts, sync.smsGranted, loading) }
             if (!sync.smsGranted || !sync.notificationsGranted || sync.error != null) {
                 item { SyncCard(sync, onGrantSms, onEnableNotifications) }
             }
@@ -94,17 +96,17 @@ private fun lastScanLine(sync: SyncStatus): String = when {
 }
 
 @Composable
-private fun TotalsHero(totals: List<Pair<String, BigDecimal>>, accountCount: Int, hidden: Boolean, smsGranted: Boolean, loading: Boolean) {
+private fun TotalsHero(totals: List<Pair<String, BigDecimal>>, accountCount: Int, hiddenCount: Int, hidden: Boolean, smsGranted: Boolean, loading: Boolean) {
     val shape = RoundedCornerShape(24.dp)
     Column(
         Modifier
             .fillMaxWidth()
             .appleCardShadow()
-            .background(Brush.linearGradient(listOf(Color(0xFF0A84FF), Color(0xFF5E5CE6))), shape)
+            .background(Brush.linearGradient(listOf(Color(0xFF0062CC), Color(0xFF4B49C8))), shape)
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text("Total balance", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium)
+        Text("Total balance", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodyMedium)
         if (loading) {
             Text("Opening…", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         } else if (totals.isEmpty()) {
@@ -127,7 +129,7 @@ private fun TotalsHero(totals: List<Pair<String, BigDecimal>>, accountCount: Int
                 )
             }
             Text(
-                "$accountCount account(s) · totals kept separate per currency",
+                "$accountCount account(s)" + (if (hiddenCount > 0) ", $hiddenCount not shown below" else "") + " · totals kept separate per currency",
                 color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall
             )
         }

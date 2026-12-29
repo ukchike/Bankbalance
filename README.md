@@ -5,7 +5,7 @@
 See every bank account you have, and its latest balance, in one Android app — read automatically from your bank SMS alerts (and, optionally, banking-app notifications). No bank logins, PINs or OTPs, and nothing leaves your phone.
 
 ## How it works
-- **Accounts are discovered for you.** Each bank SMS that reports a balance is matched to an account by bank + currency + (masked) account number, e.g. `226****071`. If the account is new, it is created.
+- **Accounts are discovered for you.** Each bank SMS that reports a balance is matched to an account by bank + currency + (masked) account number, e.g. `219****043`. If the account is new, it is created.
 - **Always the newest balance.** The bank's stated time is used when it can be read; otherwise the time the SMS arrived. An older SMS never overwrites a newer balance.
 - **Automatic scanning.** The inbox is scanned whenever the app opens (180 days the first time, then only new messages); new bank SMS are processed the moment they arrive; and a background job re-checks every 2 hours.
 - **Private by default.** Optional app lock (fingerprint, face or phone PIN), hidden from the recent-apps screen and screenshots, and an eye button that masks every amount in the app, widgets and alerts.
@@ -19,12 +19,14 @@ See every bank account you have, and its latest balance, in one Android app — 
 Balances are the latest figures your bank *reported*, not live bank-API balances. Totals are kept separate per currency.
 
 ## Banks recognised
-Access, Citibank, Ecobank, Fidelity, FirstBank, FCMB, Globus, GTBank, Heritage, Jaiz, Keystone, Kuda, Lotus, Moniepoint, OPay, PalmPay, Parallex, Polaris, PremiumTrust, Providus, Stanbic IBTC, Standard Chartered, Sterling, SunTrust, Taj, Titan Trust, UBA, Union, Unity, VFD, Wema/ALAT and Zenith (see `parser/Institutions.kt`). Message formats are recognised by pattern, not per-bank templates; if a bank's alerts aren't picked up, add a redacted sample as a test in `NigerianBankMessageParserTest` and adjust the parser.
+Access, Citibank, Coronation, Ecobank, FairMoney, Fidelity, FirstBank, FCMB, Globus, GTBank, Heritage, Jaiz, Keystone, Kuda, LAPO MFB, Lotus, Moniepoint, OPay, Optimus, PalmPay, Parallex, Polaris, PremiumTrust, Providus, Signature, Source MFB, Stanbic IBTC, Standard Chartered, Sterling, SunTrust, Taj, Titan Trust, UBA, Union, Unity, VFD, Wema/ALAT and Zenith (see `parser/Institutions.kt`). Message formats are recognised by pattern, not per-bank templates; if a bank's alerts aren't picked up, add a redacted sample as a test in `NigerianBankMessageParserTest` and adjust the parser.
 
 ## Privacy & security
 - The database is encrypted with SQLCipher; its key is random and held only in Android Keystore–backed storage.
 - Nothing is uploaded. Cloud backup and device-to-device transfer are disabled for app data, because the Keystore key cannot leave the phone (a copied database would be unreadable).
 - Only bank alerts are kept; other SMS are read on-device and discarded.
+- Alerts count only when they come from a bank's sender name or short code. Texts from ordinary phone numbers and chat apps are ignored, so nobody can fake a balance by texting you.
+- Tests use made-up names, numbers and amounts. This repository is public: never paste a real alert into it.
 
 ## Building
 - Kotlin, Jetpack Compose, Room + SQLCipher, Glance (widgets), WorkManager. `compileSdk` 36, `minSdk` 26.

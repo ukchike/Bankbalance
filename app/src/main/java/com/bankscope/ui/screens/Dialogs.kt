@@ -1,5 +1,7 @@
 package com.bankscope.ui.screens
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -30,7 +32,7 @@ fun AddAccountDialog(
         shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
         title = { Text("Add bank account", style = MaterialTheme.typography.titleLarge) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(bank, { bank = it; error = null }, label = { Text("Bank / institution") }, singleLine = true, shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
                 OutlinedTextField(identifier, { identifier = it }, label = { Text("Account number or identifier") }, singleLine = true, shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
                 OutlinedTextField(currency, { currency = it.uppercase() }, label = { Text("Currency (e.g. NGN, USD)") }, singleLine = true, shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
@@ -79,7 +81,7 @@ fun AdjustBalanceDialog(
         shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
         title = { Text("Adjust balance", style = MaterialTheme.typography.titleLarge) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     "${account.displayName} ${AccountMatcher.displayMasked(account.accountIdentifier)}",
                     style = MaterialTheme.typography.bodyMedium,
@@ -124,7 +126,7 @@ fun BackupPasswordDialog(title: String, explanation: String, confirm: Boolean, o
         shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
         title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(explanation, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(
                     password, { password = it; error = null }, label = { Text("Password") }, singleLine = true,

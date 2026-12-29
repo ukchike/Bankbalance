@@ -3,6 +3,8 @@ package com.bankscope
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +26,8 @@ import com.bankscope.data.BudgetEntity
 import com.bankscope.data.TransactionCategory
 import com.bankscope.data.TransactionCsvExporter
 import com.bankscope.data.TransactionEntity
+import com.bankscope.settings.AppSettings
+import com.bankscope.ui.Format
 import com.bankscope.ui.components.GroupedCard
 import com.bankscope.ui.components.GroupedRow
 import com.bankscope.ui.components.InitialsAvatar
@@ -40,7 +44,7 @@ import java.util.UUID
 import kotlinx.coroutines.launch
 
 @Composable
-fun TransactionHistoryScreen(dao: BankAccountDao, accounts: List<BankAccountEntity>, modifier: Modifier = Modifier) {
+fun TransactionHistoryScreen(dao: BankAccountDao, accounts: List<BankAccountEntity>, hideAmounts: Boolean, onLaunch: (() -> Unit) -> Unit, modifier: Modifier = Modifier) {
     val transactions by dao.observeTransactions().collectAsState(initial = emptyList())
     val monthKey = remember { SimpleDateFormat("yyyy-MM", Locale.US).format(Date()) }
     val budgets by dao.observeBudgets(monthKey).collectAsState(initial = emptyList())
@@ -60,10 +64,14 @@ fun TransactionHistoryScreen(dao: BankAccountDao, accounts: List<BankAccountEnti
         val matchesStatus = when (filterIndex) { 2 -> row.reviewStatus != "MATCHED"; 1 -> row.reviewStatus == "MATCHED"; else -> true }
         matchesText && matchesStatus
     }
-    val monthTransactions = transactions.filter { row -> row.eventAt != null && SimpleDateFormat("yyyy-MM", Locale.US).format(Date(row.eventAt)) == monthKey && row.reviewStatus == "MATCHED" }
-    val spendByKey = monthTransactions.filter { it.direction == "DEBIT" && !it.isInternalTransfer && it.amount != null }
+    val spendByKey = remember(transactions, monthKey) {
+        val monthFormat = SimpleDateFormat("yyyy-MM", Locale.US)
+        transactions.filter { row -> row.eventAt != null && row.reviewStatus == "MATCHED" && monthFormat.format(Date(row.eventAt)) == monthKey }
+        .filter { it.direction == "DEBIT" && !it.isInternalTransfer && it.amount != null }
         .groupBy { it.category to it.currencyCode }
         .mapValues { (_, rows) -> rows.fold(BigDecimal.ZERO) { sum, row -> sum + BigDecimal(row.amount!!) } }
+    }
+    fun shown(value: BigDecimal) = if (hideAmounts) AppSettings.MASK else money(value)
 
     LazyColumn(
         modifier.fillMaxSize(),
@@ -73,7 +81,7 @@ fun TransactionHistoryScreen(dao: BankAccountDao, accounts: List<BankAccountEnti
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
                 LargeTitleHeader("Transactions", "Reconciled from notifications & SMS")
-                FilledTonalButton(onClick = { exportLauncher.launch("bankbalance-transactions.csv") }, enabled = transactions.isNotEmpty(), shape = RoundedCornerShape(12.dp)) {
+                FilledTonalButton(onClick = { onLaunch { exportLauncher.launch("bankbalance-transactions.csv") } }, enabled = transactions.isNotEmpty(), shape = RoundedCornerShape(12.dp)) {
                     Text("Export")
                 }
             }
@@ -101,7 +109,7 @@ fun TransactionHistoryScreen(dao: BankAccountDao, accounts: List<BankAccountEnti
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text("${budget.category.replace("_", " ")} · ${budget.currencyCode}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                        Text("${money(spent)} / ${money(limit)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("${shown(spent)} / ${shown(limit)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     LinearProgressIndicator(
                                         progress = { ratio },
@@ -110,7 +118,7 @@ fun TransactionHistoryScreen(dao: BankAccountDao, accounts: List<BankAccountEnti
                                         trackColor = MaterialTheme.colorScheme.surfaceVariant
                                     )
                                     Text(
-                                        if (over) "Over budget by ${money(spent - limit)}" else "Remaining ${money(limit - spent)}",
+                                        if (over) "Over budget by ${shown(spent - limit)}" else "Remaining ${shown(limit - spent)}",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = if (over) AppleSemantics.Negative else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -133,7 +141,7 @@ fun TransactionHistoryScreen(dao: BankAccountDao, accounts: List<BankAccountEnti
                             GroupedRow(showDivider = index != ranked.lastIndex, verticalPadding = 12.dp) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(key.first.replace("_", " "), style = MaterialTheme.typography.bodyMedium)
-                                    Text("${key.second} ${money(amount)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                    Text("${key.second} ${shown(amount)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                                 }
                             }
                         }
@@ -158,7 +166,7 @@ fun TransactionHistoryScreen(dao: BankAccountDao, accounts: List<BankAccountEnti
         if (filtered.isEmpty()) {
             item { Text("No transactions match this filter.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         } else {
-            items(filtered, key = { it.transactionId }) { row -> TransactionRowCard(row, onEditCategory = { categorising = row }, onAssign = { assigning = row }) }
+            items(filtered, key = { it.transactionId }) { row -> TransactionRowCard(row, hideAmounts, onEditCategory = { categorising = row }, onAssign = { assigning = row }) }
         }
     }
 
@@ -168,7 +176,7 @@ fun TransactionHistoryScreen(dao: BankAccountDao, accounts: List<BankAccountEnti
             shape = RoundedCornerShape(20.dp),
             title = { Text("Assign transaction") },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text("Choose the correct account with matching institution and currency.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     accounts.filter { AccountMatcher.sameInstitution(it.institutionName, row.institutionName) && it.currencyCode.equals(row.currencyCode, true) }.forEach { account ->
                         TextButton(onClick = { scope.launch { dao.assignTransaction(row.transactionId, account.accountId) }; assigning = null }) {
@@ -185,7 +193,7 @@ fun TransactionHistoryScreen(dao: BankAccountDao, accounts: List<BankAccountEnti
 }
 
 @Composable
-private fun TransactionRowCard(row: TransactionEntity, onEditCategory: () -> Unit, onAssign: () -> Unit) {
+private fun TransactionRowCard(row: TransactionEntity, hideAmounts: Boolean, onEditCategory: () -> Unit, onAssign: () -> Unit) {
     val isCredit = row.direction == "CREDIT"
     val amountColor = when {
         row.direction == null -> MaterialTheme.colorScheme.onSurface
@@ -204,7 +212,7 @@ private fun TransactionRowCard(row: TransactionEntity, onEditCategory: () -> Uni
                         }
                     }
                     Text(
-                        "${if (isCredit) "+" else if (row.direction == "DEBIT") "−" else ""} ${row.currencyCode} ${row.amount ?: "—"}",
+                        "${if (isCredit) "+" else if (row.direction == "DEBIT") "−" else ""} ${Format.symbol(row.currencyCode)}${if (hideAmounts) AppSettings.MASK else row.amount?.toBigDecimalOrNull()?.let(::money) ?: "—"}",
                         style = MaterialTheme.typography.titleMedium,
                         color = amountColor
                     )
@@ -215,7 +223,7 @@ private fun TransactionRowCard(row: TransactionEntity, onEditCategory: () -> Uni
                     TagPill(row.reviewStatus.replace("_", " "), if (row.reviewStatus == "MATCHED") AppleSemantics.Positive else AppleSemantics.Warning)
                 }
                 Text(
-                    "Account ${row.accountHint?.takeLast(4)?.let { "••$it" } ?: "Not identified"} · ${row.sourceType} · ${(row.confidence * 100).toInt()}% confidence",
+                    "Account ${row.accountHint?.let(AccountMatcher::displayMasked)?.ifEmpty { null } ?: "not identified"} · ${row.sourceType} · ${(row.confidence * 100).toInt()}% confidence",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -244,7 +252,7 @@ private fun TagPill(text: String, tint: Color) {
 private fun CategoryEditorDialog(current: String, currentInternal: Boolean, onDismiss: () -> Unit, onSave: (TransactionCategory, Boolean) -> Unit) {
     var selected by remember(current) { mutableStateOf(runCatching { TransactionCategory.valueOf(current) }.getOrDefault(TransactionCategory.OTHER)) }
     var internal by remember(currentInternal) { mutableStateOf(currentInternal) }
-    AlertDialog(onDismissRequest = onDismiss, shape = RoundedCornerShape(20.dp), title = { Text("Transaction category") }, text = { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    AlertDialog(onDismissRequest = onDismiss, shape = RoundedCornerShape(20.dp), title = { Text("Transaction category") }, text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         TransactionCategory.values().forEach { category -> Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(selected == category, onClick = { selected = category; if (category == TransactionCategory.TRANSFER) internal = true }); Text(category.name.replace("_", " ")) } }
         Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(internal, onCheckedChange = { internal = it }); Text("Exclude as own-account transfer") }
     } }, confirmButton = { TextButton(onClick = { onSave(selected, internal || selected == TransactionCategory.TRANSFER) }) { Text("Save") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
@@ -258,7 +266,7 @@ private fun BudgetEditorDialog(monthKey: String, budgets: List<BudgetEntity>, on
     var currency by remember { mutableStateOf("NGN") }
     var amount by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(onDismissRequest = onDismiss, shape = RoundedCornerShape(20.dp), title = { Text("Monthly budgets · $monthKey") }, text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    AlertDialog(onDismissRequest = onDismiss, shape = RoundedCornerShape(20.dp), title = { Text("Monthly budgets · $monthKey") }, text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Choose a category, currency and monthly limit. Budgets are not converted between currencies.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (editingId != null) Text("Editing existing budget", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
         expenseCategories.forEach { item -> Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(category == item, onClick = { category = item }); Text(item.name.replace("_", " ")) } }

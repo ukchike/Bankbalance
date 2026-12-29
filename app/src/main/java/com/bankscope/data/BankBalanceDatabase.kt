@@ -10,8 +10,8 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import java.util.concurrent.atomic.AtomicBoolean
 
 @Database(
-    entities = [BankAccountEntity::class, BalanceObservationEntity::class, TransactionEntity::class, BudgetEntity::class],
-    version = 5,
+    entities = [BankAccountEntity::class, BalanceObservationEntity::class, TransactionEntity::class, BudgetEntity::class, DeletedAccountEntity::class],
+    version = 6,
     exportSchema = false
 )
 abstract class BankBalanceDatabase : RoomDatabase() {
@@ -77,6 +77,20 @@ abstract class BankBalanceDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS deleted_accounts (
+                        accountId TEXT NOT NULL PRIMARY KEY,
+                        institutionName TEXT NOT NULL,
+                        accountIdentifier TEXT NOT NULL,
+                        currencyCode TEXT NOT NULL,
+                        deletedAt INTEGER NOT NULL
+                    )
+                """.trimIndent())
+            }
+        }
+
         @Volatile private var INSTANCE: BankBalanceDatabase? = null
 
         /**
@@ -104,7 +118,7 @@ abstract class BankBalanceDatabase : RoomDatabase() {
                     val factory = SupportOpenHelperFactory(passphrase)
                     Room.databaseBuilder(appContext, BankBalanceDatabase::class.java, "bankbalance.db")
                         .openHelperFactory(factory)
-                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                         .build()
                         .also { INSTANCE = it }
                 }

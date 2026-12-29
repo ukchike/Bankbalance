@@ -22,8 +22,8 @@ class WidgetSnapshotTest {
     @Test fun `totals match the dashboard rules`() {
         val s = WidgetSnapshot.from(
             listOf(
-                account("1", "Zenith Bank", "226****071", "131555.00"),
-                account("2", "Stanbic IBTC", "XXXXXX2953", "1429.91"),
+                account("1", "Zenith Bank", "219****043", "131555.00"),
+                account("2", "Stanbic IBTC", "XXXXXX4821", "1429.91"),
                 account("3", "Hidden", "0000001111", "100.00", hidden = true),          // still counted
                 account("4", "Excluded", "0000002222", "999.00", included = false),     // not counted
                 account("5", "Dom", "0000003333", "50.00", currency = "USD")
@@ -37,14 +37,14 @@ class WidgetSnapshotTest {
     @Test fun `hidden accounts are left off the list and the largest balance comes first`() {
         val s = WidgetSnapshot.from(
             listOf(
-                account("2", "Stanbic IBTC", "XXXXXX2953", "1429.91"),
+                account("2", "Stanbic IBTC", "XXXXXX4821", "1429.91"),
                 account("9", "New", "", null, at = null, source = null),
-                account("1", "Zenith Bank", "226****071", "131555.00"),
+                account("1", "Zenith Bank", "219****043", "131555.00"),
                 account("3", "Hidden", "0000001111", "100.00", hidden = true)
             )
         )
         assertEquals(listOf("Zenith Bank", "Stanbic IBTC", "New"), s.accounts.map { it.bank })
-        assertEquals("226••071", s.accounts.first().suffix)
+        assertEquals("219••043", s.accounts.first().suffix)
         assertNull(s.accounts.last().balance)
     }
 

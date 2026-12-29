@@ -14,12 +14,12 @@ object TransactionCsvExporter {
         val lines = mutableListOf(header.joinToString(",") { csvEscape(it) })
         rows.forEach { row ->
             val values = listOf(
-                row.institutionName,
+                text(row.institutionName),
                 row.accountHint?.filter(Char::isDigit)?.takeLast(4).orEmpty(),
                 row.direction.orEmpty(),
                 row.amount.orEmpty(),
                 row.currencyCode,
-                row.description.orEmpty(),
+                text(row.description.orEmpty()),
                 row.category,
                 row.isInternalTransfer.toString(),
                 row.eventAt?.let { dateFormat.format(Date(it)) }.orEmpty(),
@@ -32,6 +32,13 @@ object TransactionCsvExporter {
         }
         return lines.joinToString("\r\n")
     }
+
+    /**
+     * Narrations are written by whoever sent the money. A leading =, +, - or @ would run as a
+     * formula when the file is opened in Excel, so such text is marked as plain text.
+     */
+    private fun text(value: String): String =
+        if (value.firstOrNull()?.let { it in "=+-@\t\r" } == true) "'$value" else value
 
     private fun csvEscape(value: String): String =
         "\"" + value.replace("\"", "\"\"") + "\""

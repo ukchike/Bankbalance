@@ -114,7 +114,8 @@ object AutoBackup {
             val bytes = BackupCrypto.encrypt(json.toByteArray(), password.toCharArray())
             val now = System.currentTimeMillis()
             val file = folder.createFile("application/octet-stream", fileName(now)) ?: error("Couldn't create the backup file.")
-            app.contentResolver.openOutputStream(file.uri)!!.use { it.write(bytes) }
+            runCatching { app.contentResolver.openOutputStream(file.uri)!!.use { it.write(bytes) } }
+                .onFailure { runCatching { file.delete() }; throw it } // don't leave a half-written backup
             val old = toDelete(folder.listFiles().mapNotNull { it.name })
             folder.listFiles().filter { it.name in old }.forEach { it.delete() }
             p.edit().putLong("last_at", now).remove("last_error").apply()

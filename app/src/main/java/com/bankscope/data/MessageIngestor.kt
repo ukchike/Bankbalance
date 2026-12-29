@@ -36,6 +36,7 @@ class MessageIngestor(private val dao: BankAccountDao) {
     suspend fun ingest(parsed: ParsedBankMessage, source: MessageSource, receivedAt: Long): IngestResult =
         lock.withLock {
             val institution = Institutions.canonical(parsed.institution)
+            if (belongsToDeletedAccount(parsed, institution, receivedAt)) return@withLock IngestResult(null, false, false, false)
             val (account, created) = when (val match = findAccount(parsed, institution)) {
                 is Match.Found -> match.account to false
                 Match.Ambiguous -> null to false
@@ -52,7 +53,7 @@ class MessageIngestor(private val dao: BankAccountDao) {
         data object None : Match
     }
 
-    private suspend fun findAccount(parsed: ParsedBankMessage, institution: String): Match {
+    private suspend fun findAccount(parsed: ParsedBankMessage, institution: String, adopt: Boolean = true): Match {
         val candidates = dao.getAllAccountsOnce().filter {
             AccountMatcher.sameInstitution(it.institutionName, institution) &&
                 it.currencyCode.equals(parsed.currencyCode, ignoreCase = true)
@@ -72,7 +73,7 @@ class MessageIngestor(private val dao: BankAccountDao) {
             else -> {
                 // An account created earlier from an alert that carried no number can adopt this one.
                 val unnumbered = candidates.filter { it.accountIdentifier.isBlank() }
-                if (unnumbered.size == 1) {
+                if (adopt && unnumbered.size == 1) {
                     dao.updateAccountIdentifier(unnumbered.single().accountId, hint)
                     Match.Found(unnumbered.single().copy(accountIdentifier = hint))
                 } else {
@@ -80,6 +81,17 @@ class MessageIngestor(private val dao: BankAccountDao) {
                 }
             }
         }
+    }
+
+    /** True for an alert that arrived before the user deleted its account; a full rescan must not undo that. */
+    private suspend fun belongsToDeletedAccount(parsed: ParsedBankMessage, institution: String, receivedAt: Long): Boolean {
+        val deleted = dao.getDeletedAccounts().filter {
+            receivedAt <= it.deletedAt && it.currencyCode.equals(parsed.currencyCode, ignoreCase = true) &&
+                AccountMatcher.sameInstitution(it.institutionName, institution)
+        }
+        if (deleted.isEmpty() || findAccount(parsed, institution, adopt = false) != Match.None) return false
+        val hint = parsed.accountHint.orEmpty()
+        return deleted.any { if (hint.isBlank()) true else AccountMatcher.identifiersMatch(it.accountIdentifier, hint) }
     }
 
     private suspend fun createAccount(parsed: ParsedBankMessage, institution: String): BankAccountEntity {
@@ -105,7 +117,10 @@ class MessageIngestor(private val dao: BankAccountDao) {
         val amount = runCatching { BigDecimal(balance).toPlainString() }.getOrNull() ?: return false
         val effectiveAt = effectiveTime(parsed, receivedAt)
 
-        dao.insertObservation(
+        // The same alert can be read again (live SMS, then inbox scan, then a rescan by a newer
+        // version that reads its date better); keep one history entry for it.
+        val alreadyRecorded = dao.countObservations(account.accountId, amount, receivedAt - FIVE_MINUTES, receivedAt + FIVE_MINUTES) > 0
+        if (!alreadyRecorded) dao.insertObservation(
             BalanceObservationEntity(
                 observationId = UUID.randomUUID().toString(),
                 accountId = account.accountId,
@@ -162,7 +177,13 @@ class MessageIngestor(private val dao: BankAccountDao) {
                 else -> "MATCHED"
             }
         )
-        return dao.insertTransaction(row) != -1L
+        if (dao.insertTransaction(row) != -1L) return true
+        // Same amount and same balance afterwards as an earlier transaction. Within a few hours it
+        // is one alert seen twice; much later it is a genuine repeat (salary in, all out, again).
+        val earlier = dao.findTransaction(row.deduplicationFingerprint) ?: return false
+        if (kotlin.math.abs(earlier.receivedAt - receivedAt) <= REPEAT_AFTER) return false
+        val repeat = row.copy(deduplicationFingerprint = sha256(row.deduplicationFingerprint + "|" + timeKey(parsed, receivedAt)))
+        return dao.insertTransaction(repeat) != -1L
     }
 
     companion object {
@@ -171,6 +192,7 @@ class MessageIngestor(private val dao: BankAccountDao) {
         private val lock = Mutex()
 
         private const val FIVE_MINUTES = 5 * 60 * 1000L
+        private const val REPEAT_AFTER = 6 * 60 * 60 * 1000L
 
         /** The bank's stated time when it includes a time of day, otherwise when the SMS arrived. */
         fun effectiveTime(parsed: ParsedBankMessage, receivedAt: Long): Long =

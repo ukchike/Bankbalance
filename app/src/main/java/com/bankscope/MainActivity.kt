@@ -17,6 +17,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List as ListIcon
 import androidx.compose.material.icons.filled.AccountBalanceWallet
@@ -44,7 +46,9 @@ import com.bankscope.ui.MainViewModel
 import com.bankscope.ui.screens.*
 import com.bankscope.ui.theme.BankBalanceTheme
 import com.bankscope.widget.BalanceRefreshWorker
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** FragmentActivity (not plain ComponentActivity) because the biometric prompt needs fragments. */
 class MainActivity : FragmentActivity() {
@@ -54,6 +58,8 @@ class MainActivity : FragmentActivity() {
     /** Bumped every time the app comes to the foreground, which triggers an SMS scan. */
     private val resumeCount = mutableIntStateOf(0)
     private val locked = mutableStateOf(false)
+    /** What is really saved, so the switch never shows "on" after a cancelled confirmation. */
+    private val appLockOn = mutableStateOf(false)
     private val lockError = mutableStateOf<String?>(null)
     private var backgroundedAt = 0L
     private var authenticating = false
@@ -64,6 +70,7 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         settings = AppSettings(this)
         applySecureScreen()
+        appLockOn.value = settings.appLock
         locked.value = settings.appLock && AppLock.isAvailable(this)
         BalanceRefreshWorker.schedule(this)
         setContent {
@@ -71,6 +78,7 @@ class MainActivity : FragmentActivity() {
                 viewModel = viewModel,
                 resumeCount = resumeCount.intValue,
                 locked = locked.value,
+                appLock = appLockOn.value,
                 lockError = lockError.value,
                 onUnlock = ::unlock,
                 onAppLockChange = ::setAppLock,
@@ -122,12 +130,12 @@ class MainActivity : FragmentActivity() {
 
     /** Turning the lock on is confirmed with one successful unlock, so nobody is locked out by a broken setup. */
     private fun setAppLock(enable: Boolean) {
-        if (!enable) { settings.appLock = false; return }
+        if (!enable) { settings.appLock = false; appLockOn.value = false; return }
         if (!AppLock.isAvailable(this)) return
         authenticating = true
         AppLock.authenticate(
             this,
-            onSuccess = { authenticating = false; settings.appLock = true; viewModel.refreshPermissions() },
+            onSuccess = { authenticating = false; settings.appLock = true; appLockOn.value = true; viewModel.refreshPermissions() },
             onError = { authenticating = false }
         )
     }
@@ -141,6 +149,7 @@ private fun AppRoot(
     viewModel: MainViewModel,
     resumeCount: Int,
     locked: Boolean,
+    appLock: Boolean,
     lockError: String?,
     onUnlock: () -> Unit,
     onAppLockChange: (Boolean) -> Unit,
@@ -158,14 +167,13 @@ private fun AppRoot(
 
     var tab by rememberSaveable { mutableStateOf(AppTab.DASHBOARD) }
     var onboardingDone by remember { mutableStateOf(viewModel.settings.onboardingDone) }
-    var appLock by remember { mutableStateOf(viewModel.settings.appLock) }
     var secureScreen by remember { mutableStateOf(viewModel.settings.secureScreen) }
     var showAdd by remember { mutableStateOf(false) }
     var openAccountId by rememberSaveable { mutableStateOf<String?>(null) }
     var adjusting by remember { mutableStateOf<BankAccountEntity?>(null) }
     var showDiagnostics by remember { mutableStateOf(false) }
     var passwordFor by remember { mutableStateOf<String?>(null) } // "backup" | "restore" | "auto"
-    var autoStatus by remember { mutableStateOf(com.bankscope.backup.AutoBackup.status(context)) }
+    var autoStatus by remember { mutableStateOf(com.bankscope.backup.AutoBackup.Status(false, null, null, null)) }
     var autoTick by remember { mutableIntStateOf(0) }
     var pendingPassword by remember { mutableStateOf<CharArray?>(null) }
     val snackbar = remember { SnackbarHostState() }
@@ -200,7 +208,8 @@ private fun AppRoot(
     // Re-read the backup status for a while after starting a backup, until the job has finished.
     LaunchedEffect(autoTick, resumeCount) {
         repeat(12) {
-            autoStatus = com.bankscope.backup.AutoBackup.status(context)
+            // Off the main thread: it opens encrypted settings and asks the folder's app for its name.
+            autoStatus = withContext(Dispatchers.IO) { com.bankscope.backup.AutoBackup.status(context) }
             kotlinx.coroutines.delay(5_000)
         }
     }
@@ -239,7 +248,7 @@ private fun AppRoot(
                     onAllowSms = { enableLock ->
                         viewModel.settings.onboardingDone = true
                         onboardingDone = true
-                        if (enableLock) { onAppLockChange(true); appLock = true }
+                        if (enableLock) onAppLockChange(true)
                         requestSms()
                     },
                     onSkip = { viewModel.settings.onboardingDone = true; onboardingDone = true }
@@ -306,6 +315,7 @@ private fun AppRoot(
                         accounts = visible,
                         loading = accountsOrNull == null,
                         totals = viewModel.totals(accounts),
+                        totalAccounts = accounts.filter { it.isIncluded && it.latestBalanceAmount != null },
                         history = history,
                         sync = sync,
                         hideAmounts = hideAmounts,
@@ -321,7 +331,7 @@ private fun AppRoot(
                         onMove = { id, d -> viewModel.move(id, d) },
                         onDelete = { viewModel.delete(it) }
                     )
-                    AppTab.TRANSACTIONS -> TransactionHistoryScreen(viewModel.dao, accounts)
+                    AppTab.TRANSACTIONS -> TransactionHistoryScreen(viewModel.dao, accounts, hideAmounts, onLaunch = { safely(it) })
                     AppTab.SETTINGS -> SettingsScreen(
                         SettingsState(
                             appLock = appLock,
@@ -334,7 +344,7 @@ private fun AppRoot(
                             autoBackup = autoStatus
                         ),
                         SettingsActions(
-                            onAppLock = { onAppLockChange(it); appLock = it },
+                            onAppLock = onAppLockChange,
                             onSecureScreen = { onSecureScreenChange(it); secureScreen = it },
                             onHideAmounts = viewModel::setHideAmounts,
                             onTheme = viewModel::setTheme,
@@ -403,10 +413,14 @@ private fun AppRoot(
                 onDismissRequest = { showDiagnostics = false },
                 title = { Text("Diagnostics") },
                 text = {
-                    Column {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
                         Text("SMS access: " + if (sync.smsGranted) "Granted" else "Not granted")
                         Text("Live SMS: " + if (viewModel.hasReceiveSms()) "On" else "Off")
                         Text("Notification access: " + if (sync.notificationsGranted) "Granted" else "Not granted")
+                        val unknown = remember { viewModel.unknownSenders() }
+                        if (unknown.isNotEmpty()) {
+                            Text("Senders that look like banks but aren't recognised: " + unknown.joinToString(", "), color = MaterialTheme.colorScheme.error)
+                        }
                         snapshot.forEach { (k, v) -> Text(k.replace("_", " ").replaceFirstChar { it.uppercase() } + ": " + v) }
                     }
                 },

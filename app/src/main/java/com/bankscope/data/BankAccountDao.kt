@@ -22,6 +22,19 @@ interface BankAccountDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertTransaction(transaction: TransactionEntity): Long
 
+    @Query("SELECT * FROM bank_transactions WHERE deduplicationFingerprint = :fingerprint LIMIT 1")
+    suspend fun findTransaction(fingerprint: String): TransactionEntity?
+
+    /** The same balance for the same account, received within the given window (one alert read twice). */
+    @Query("SELECT COUNT(*) FROM balance_observations WHERE accountId = :accountId AND amount = :amount AND receivedAt BETWEEN :from AND :to")
+    suspend fun countObservations(accountId: String, amount: String, from: Long, to: Long): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun rememberDeleted(deleted: DeletedAccountEntity)
+
+    @Query("SELECT * FROM deleted_accounts")
+    suspend fun getDeletedAccounts(): List<DeletedAccountEntity>
+
     @Query("SELECT * FROM bank_transactions ORDER BY COALESCE(eventAt, receivedAt) DESC")
     fun observeTransactions(): Flow<List<TransactionEntity>>
 
@@ -130,7 +143,10 @@ interface BankAccountDao {
      * since they aren't this account's history.
      */
     @Transaction
-    suspend fun deleteAccountAndHistory(accountId: String) {
+    suspend fun deleteAccountAndHistory(accountId: String, deletedAt: Long = System.currentTimeMillis()) {
+        getAllAccountsOnce().firstOrNull { it.accountId == accountId }?.let {
+            rememberDeleted(DeletedAccountEntity(accountId, it.institutionName, it.accountIdentifier, it.currencyCode, deletedAt))
+        }
         deleteObservationsForAccount(accountId)
         deleteTransactionsForAccount(accountId)
         deleteAccountRow(accountId)

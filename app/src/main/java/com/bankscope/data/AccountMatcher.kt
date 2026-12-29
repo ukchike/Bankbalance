@@ -3,7 +3,7 @@ package com.bankscope.data
 import com.bankscope.parser.Institutions
 
 /**
- * Decides whether an account identifier from a bank alert (often masked, e.g. `226****071`,
+ * Decides whether an account identifier from a bank alert (often masked, e.g. `219****043`,
  * `312XXXX901`, `0236****66`) refers to an account the user already has, whose own identifier
  * may be a full 10-digit NUBAN, a few last digits, or an earlier masked identifier.
  *
@@ -45,7 +45,7 @@ object AccountMatcher {
     fun sameInstitution(a: String, b: String): Boolean =
         Institutions.canonical(a).equals(Institutions.canonical(b), ignoreCase = true)
 
-    /** Short suffix for display, e.g. "••0071" or "••071". */
+    /** Short suffix for display, e.g. "••0071" or "••043". */
     fun displaySuffix(identifier: String): String {
         val trail = identifier.takeLastWhile(Char::isDigit)
         return when {

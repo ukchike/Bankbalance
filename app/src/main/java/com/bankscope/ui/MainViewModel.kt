@@ -74,6 +74,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { accountsOrNull.collect { if (it != null) BalanceWidgets.updateAll(getApplication()) } }
     }
 
+    fun unknownSenders(): Set<String> = SmsScanState(getApplication()).unknownSenders
+
     fun hasReceiveSms(): Boolean = ContextCompat.checkSelfPermission(
         getApplication(), Manifest.permission.RECEIVE_SMS
     ) == PackageManager.PERMISSION_GRANTED
@@ -112,7 +114,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun addAccount(bank: String, identifier: String, currency: String, type: String?, balance: String?) =
-        viewModelScope.launch { repository.addAccount(bank, identifier, currency, type, balance) }
+        viewModelScope.launch {
+            if (!repository.addAccount(bank, identifier, currency, type, balance)) _message.value = "That account is already in your list."
+        }
     fun adjustBalance(account: BankAccountEntity, amount: String) =
         viewModelScope.launch { repository.adjustBalance(account.accountId, account.currencyCode, amount) }
     fun setIncluded(id: String, value: Boolean) = viewModelScope.launch { repository.setIncluded(id, value) }
@@ -156,14 +160,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun backup(uri: Uri, password: CharArray) = viewModelScope.launch {
+        _message.value = "Saving your backup… wait for the confirmation."
         val result = runCatching {
-            val bytes = BackupCrypto.encrypt(exportJson().toByteArray(), password)
+            val json = exportJson()
+            // Deriving the key is deliberately slow; doing it on the main thread froze the screen.
+            val bytes = withContext(Dispatchers.Default) { BackupCrypto.encrypt(json.toByteArray(), password) }
             withContext(Dispatchers.IO) {
-                getApplication<Application>().contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+                val resolver = getApplication<Application>().contentResolver
+                resolver.openOutputStream(uri)!!.use { it.write(bytes) }
+                check(resolver.openInputStream(uri)!!.use { it.readBytes() }.contentEquals(bytes)) { "The saved file doesn't match" }
             }
         }
         password.fill(' ')
-        _message.value = if (result.isSuccess) "Encrypted backup saved." else "Backup failed."
+        _message.value = if (result.isSuccess) "Encrypted backup saved and checked." else "Backup failed. Don't rely on this file; try again."
     }
 
     fun restore(uri: Uri, password: CharArray) = viewModelScope.launch {

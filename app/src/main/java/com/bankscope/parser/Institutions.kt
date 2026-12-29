@@ -9,14 +9,22 @@ import java.util.Locale
  * inside unrelated words.
  */
 object Institutions {
-    private class Bank(val name: String, val contains: List<String>, val words: List<String> = emptyList())
+    private class Bank(
+        val name: String,
+        val contains: List<String>,
+        val words: List<String> = emptyList(),
+        /** Aliases so generic ("source") that they only count when they are the whole sender name. */
+        val exact: List<String> = emptyList()
+    )
 
     private val banks = listOf(
         Bank("Access Bank", listOf("accessbank", "accessmore", "diamondbank"), listOf("access")),
         Bank("Citibank", listOf("citibank")),
+        Bank("Coronation Bank", listOf("coronation")),
         Bank("Ecobank", listOf("ecobank")),
         Bank("Fidelity Bank", listOf("fidelity")),
         Bank("FirstBank", listOf("firstbank", "firstonline", "firstmobile"), listOf("fbn")),
+        Bank("FairMoney", listOf("fairmoney")),
         Bank("FCMB", listOf("fcmb", "firstcitymonument")),
         Bank("Globus Bank", listOf("globusbank")),
         Bank("GTBank", listOf("gtbank", "gtworld", "guarantytrust", "gtco"), listOf("gtb")),
@@ -24,14 +32,18 @@ object Institutions {
         Bank("Jaiz Bank", listOf("jaizbank")),
         Bank("Keystone Bank", listOf("keystone")),
         Bank("Kuda", listOf("kudabank", "kuda")),
+        Bank("LAPO MFB", listOf("lapomfb", "lapomicrofinance"), exact = listOf("lapo")),
         Bank("Lotus Bank", listOf("lotusbank")),
         Bank("Moniepoint", listOf("moniepoint")),
         Bank("OPay", listOf("opay")),
+        Bank("Optimus Bank", listOf("optimusbank")),
         Bank("PalmPay", listOf("palmpay")),
         Bank("Parallex Bank", listOf("parallex")),
         Bank("Polaris Bank", listOf("polarisbank", "polaris")),
         Bank("PremiumTrust Bank", listOf("premiumtrust")),
         Bank("Providus Bank", listOf("providus")),
+        Bank("Signature Bank", listOf("signaturebank")),
+        Bank("Source MFB", listOf("sourcemfb", "sourcemicrofinance", "sourcebank"), exact = listOf("source")),
         Bank("Stanbic IBTC", listOf("stanbic", "ibtc")),
         Bank("Standard Chartered", listOf("standardchartered", "stanchart")),
         Bank("Sterling Bank", listOf("sterlingbank", "sterling")),
@@ -54,7 +66,7 @@ object Institutions {
             val squashed = lower.replace(Regex("[^a-z0-9]"), "")
             val words = lower.split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }.toSet()
             banks.firstOrNull { bank ->
-                bank.contains.any { it in squashed } || bank.words.any { it in words }
+                bank.contains.any { it in squashed } || bank.words.any { it in words } || squashed in bank.exact
             }?.let { return it.name }
         }
         return null

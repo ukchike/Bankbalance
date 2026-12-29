@@ -6,7 +6,7 @@ import org.junit.Test
 
 class BackupRestorerTest {
     private fun account(id: String, nickname: String? = null, balance: String, at: Long) = BankAccountEntity(
-        accountId = id, institutionName = "Zenith Bank", accountIdentifier = "226****071", currencyCode = "NGN",
+        accountId = id, institutionName = "Zenith Bank", accountIdentifier = "219****043", currencyCode = "NGN",
         accountType = null, latestBalanceAmount = balance, latestBalanceEventAt = at, nickname = nickname,
         lowBalanceAlert = if (nickname != null) "200000" else null
     )
@@ -23,7 +23,7 @@ class BackupRestorerTest {
         dao.insertObservation(obs("o-fresh", "fresh", 2_000L))
 
         val backup = DataExporter.Restored(
-            accounts = listOf(account("old", nickname = "Salary", balance = "131555.00", at = 1_000L)),
+            accounts = listOf(account("old", nickname = "Salary", balance = "131000.00", at = 1_000L)),
             observations = listOf(obs("o-old", "old", 1_000L)),
             transactions = emptyList(),
             budgets = emptyList()
@@ -42,11 +42,21 @@ class BackupRestorerTest {
     @Test fun `restoring twice changes nothing`() = runBlocking {
         val dao = FakeBankAccountDao()
         val backup = DataExporter.Restored(
-            accounts = listOf(account("old", nickname = "Salary", balance = "131555.00", at = 1_000L)),
+            accounts = listOf(account("old", nickname = "Salary", balance = "131000.00", at = 1_000L)),
             observations = listOf(obs("o-old", "old", 1_000L)), transactions = emptyList(), budgets = emptyList()
         )
         BackupRestorer(dao).restore(backup)
         BackupRestorer(dao).restore(backup)
         assertEquals(1, dao.accounts.size)
+    }
+
+    @Test fun `restoring an old backup on the same phone keeps the newer balance`() = runBlocking {
+        val dao = FakeBankAccountDao()
+        dao.insertAccount(account("same", balance = "50.00", at = 9_000L))
+        BackupRestorer(dao).restore(
+            DataExporter.Restored(listOf(account("same", "Salary", "131000.00", 1_000L)), emptyList(), emptyList(), emptyList())
+        )
+        assertEquals("50.00", dao.accounts.single().latestBalanceAmount)
+        assertEquals("Salary", dao.accounts.single().nickname)
     }
 }

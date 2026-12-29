@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class BackupCryptoTest {
-    private val data = """{"accounts":[{"accountId":"1","latestBalanceAmount":"131555.00"}]}""".toByteArray()
+    private val data = """{"accounts":[{"accountId":"1","latestBalanceAmount":"131000.00"}]}""".toByteArray()
 
     @Test fun `round trip with the right password`() {
         val file = BackupCrypto.encrypt(data, "correct horse".toCharArray())

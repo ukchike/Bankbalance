@@ -14,7 +14,7 @@ import org.junit.Test
 
 /**
  * End-to-end: raw SMS text -> parser -> ingestor -> account state. Several cases reproduce
- * the real-world failures seen on the user's phone (Stanbic never recognised, Zenith "071"
+ * the real-world failures seen on the user's phone (Stanbic never recognised, Zenith "043"
  * never matched, a manually set balance blocking every later SMS).
  */
 class MessageIngestorTest {
@@ -41,39 +41,39 @@ class MessageIngestorTest {
 
     @Test
     fun `an SMS for an unknown account creates the account with its balance`() = runTest {
-        val result = sms("StanbicIBTC", "Acct:XXXXXX2953 Amt:NGN5,000.00 DR Desc:POS Avail Bal:NGN1,929.91 Date:26-11-2026 06:54", base)
+        val result = sms("StanbicIBTC", "Acct:XXXXXX4821 Amt:NGN5,000.00 DR Desc:POS Avail Bal:NGN750.40 Date:26-11-2026 06:54", base)
 
         assertTrue(result.accountCreated)
         val account = dao.accounts.single()
         assertEquals("Stanbic IBTC", account.institutionName)
-        assertEquals("1929.91", account.latestBalanceAmount)
+        assertEquals("750.40", account.latestBalanceAmount)
         assertEquals("SMS", account.latestBalanceSource)
-        assertEquals("2953", AccountMatcher.displaySuffix(account.accountIdentifier))
+        assertEquals("4821", AccountMatcher.displaySuffix(account.accountIdentifier))
     }
 
     @Test
     fun `masked Zenith number matches the user's 3-digit identifier instead of being dropped`() = runTest {
         // Mirrors the user's phone: balance entered by hand on 26 Nov, bank SMS arrives later.
-        repository.addAccount("Zenith Bank", "071", "NGN", null, null)
-        dao.setManualBalance(dao.accounts.single().accountId, "122555.00", base - 2 * 24 * hour)
+        repository.addAccount("Zenith Bank", "043", "NGN", null, null)
+        dao.setManualBalance(dao.accounts.single().accountId, "90000.00", base - 2 * 24 * hour)
 
-        val result = sms("ZENITHBANK", "Acct:226****071 DT:28-11-2026 10:15:00 DR Amt:5,000.00 Bal:117,555.00", base + 50 * hour)
+        val result = sms("ZENITHBANK", "Acct:219****043 DT:28-11-2026 10:15:00 DR Amt:5,000.00 Bal:85,000.00", base + 50 * hour)
 
         assertFalse("must reuse the existing account, not create a duplicate", result.accountCreated)
         val account = dao.accounts.single()
-        assertEquals("117555.00", account.latestBalanceAmount)
+        assertEquals("85000.00", account.latestBalanceAmount)
         assertEquals("SMS", account.latestBalanceSource)
     }
 
     @Test
     fun `a manual balance no longer blocks an SMS whose date can't be read`() = runTest {
-        repository.addAccount("Stanbic IBTC", "2953", "NGN", null, null)
+        repository.addAccount("Stanbic IBTC", "4821", "NGN", null, null)
         val id = dao.accounts.single().accountId
-        repository.adjustBalance(id, "NGN", "1929.91")
+        repository.adjustBalance(id, "NGN", "750.40")
 
         // No date in the text at all: the SMS arrival time must be used.
         val later = System.currentTimeMillis() + hour
-        sms("Stanbic", "Acct:XXXXXX2953 has been debited NGN500.00. Avail Bal:NGN1,429.91", later)
+        sms("Stanbic", "Acct:XXXXXX4821 has been debited NGN500.00. Avail Bal:NGN1,429.91", later)
 
         val account = dao.accounts.single()
         assertEquals("1429.91", account.latestBalanceAmount)
@@ -134,5 +134,43 @@ class MessageIngestorTest {
         val result = parser.parse("Stanbic", "Enjoy zero fees this December! Dial *909# to check your balance.", base)
         assertTrue(result is BankParseResult.Rejected)
         assertTrue(dao.accounts.isEmpty())
+    }
+
+    private fun gtb(amount: String, direction: String, balance: String) =
+        "Acct: 0488758461 Amt: NGN$amount $direction Avail Bal: NGN$balance"
+
+    @Test
+    fun `a deleted account is not brought back by old SMS but a new one adds it again`() = runTest {
+        sms("GTBank", gtb("500.00", "DR", "9,000.00"), base)
+        dao.deleteAccountAndHistory(dao.accounts.single().accountId, deletedAt = base + hour)
+
+        val old = sms("GTBank", gtb("500.00", "DR", "9,000.00"), base)
+        assertFalse(old.accountCreated)
+        assertTrue(dao.accounts.isEmpty())
+        assertTrue(dao.transactions.isEmpty())
+
+        assertTrue(sms("GTBank", gtb("100.00", "DR", "8,900.00"), base + 2 * hour).accountCreated)
+    }
+
+    @Test
+    fun `a genuine repeat days later is kept, the same alert read twice is not`() = runTest {
+        val body = gtb("500.00", "DR", "0.00")
+        sms("GTBank", body, base)
+        sms("GTBank", body, base + 1000)
+        assertEquals(1, dao.transactions.size)
+        val later = base + 72 * hour
+        sms("GTBank", body, later)
+        sms("GTBank", body, base) // full rescan
+        sms("GTBank", body, later)
+        assertEquals(2, dao.transactions.size)
+        assertEquals(2, dao.observations.size)
+    }
+
+    @Test
+    fun `adding an account that already exists is refused`() = runTest {
+        sms("GTBank", gtb("500.00", "DR", "9,000.00"), base)
+        assertFalse(repository.addAccount("gtb", "8461", "ngn", null, null))
+        assertTrue(repository.addAccount("GTBank", "7777", "NGN", null, null))
+        assertEquals(2, dao.accounts.size)
     }
 }
